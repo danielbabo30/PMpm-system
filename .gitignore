@@ -40,5 +40,8 @@ next-env.d.ts
 *.db-shm
 *.db-wal
 
+# Nested project folder
+babo-managment-system/
+
 # Uploaded images
 /public/uploads/

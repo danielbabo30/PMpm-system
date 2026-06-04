@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
 import BoardView from './BoardView';
 import WorkloadTable from './WorkloadTable';
 import CreateTaskModal from '@/components/task/CreateTaskModal';
@@ -10,6 +9,7 @@ import { BOARD_COLUMNS } from '@/lib/constants';
 import type { Task, TaskStatus, Sprint } from '@/lib/types';
 import { Plus, RefreshCw, Flag } from 'lucide-react';
 import { useCurrentUser } from '@/lib/userContext';
+import { exportSprintToExcel } from '@/lib/sprintExcel';
 
 const DEV_COLUMNS = BOARD_COLUMNS['Development'] as TaskStatus[];
 
@@ -20,8 +20,6 @@ function DevBoardInner() {
   const [loading,        setLoading]        = useState(true);
   const [createOpen,     setCreateOpen]     = useState(false);
   const [wizardOpen,     setWizardOpen]     = useState(false);
-  const searchParams = useSearchParams();
-  const initialOpen = searchParams.get('open');
 
   const load = useCallback(async () => {
     const [tasksRes, sprintsRes] = await Promise.all([
@@ -38,7 +36,15 @@ function DevBoardInner() {
   useEffect(() => { load(); }, [load]);
 
   const currentSprint  = sprints.find(s => s.sprint_order === 0) ?? null;
+  const nextSprint     = sprints.find(s => s.sprint_order === 1) ?? null;
+  const afterSprint    = sprints.find(s => s.sprint_order === 2) ?? null;
   const currentTasks   = tasks.filter(t => t.status === 'Current Sprint');
+
+  const sprintDownloads = {
+    'Current Sprint':    () => exportSprintToExcel(tasks, 'Current Sprint',    currentSprint?.name ?? 'ספרינט נוכחי'),
+    'Next Sprint':       () => exportSprintToExcel(tasks, 'Next Sprint',       nextSprint?.name    ?? 'ספרינט הבא'),
+    'Sprint After Next': () => exportSprintToExcel(tasks, 'Sprint After Next', afterSprint?.name   ?? 'ספרינט הבא הבא'),
+  } as const;
 
   const handleWizardComplete = () => {
     setWizardOpen(false);
@@ -89,7 +95,7 @@ function DevBoardInner() {
               team="Development"
               onRefresh={load}
               showTeam={false}
-              initialOpenTaskId={initialOpen}
+              columnDownload={sprintDownloads}
             />
           </div>
 

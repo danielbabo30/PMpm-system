@@ -38,6 +38,7 @@ const UserSchema = new Schema({
   can_see_spec:   { type: Number, default: 1 },
   can_see_design: { type: Number, default: 1 },
   can_see_dev:    { type: Number, default: 1 },
+  can_see_qa:     { type: Number, default: 1 },
   daily_hours:    Number,
   created_at:     { type: String, default: () => new Date().toISOString() },
 });
@@ -195,6 +196,7 @@ export async function getUserBySession(token: string) {
     is_admin: user.is_admin,
     can_see_master: user.can_see_master, can_see_spec: user.can_see_spec,
     can_see_design: user.can_see_design, can_see_dev: user.can_see_dev,
+    can_see_qa: user.can_see_qa ?? 1,
   };
 }
 
@@ -271,7 +273,7 @@ async function seedDefaults() {
     const id = await getNextId('users');
     await UserModel.create({
       id, name: 'דניאל באבו', email: adminEmail, password_hash: hash,
-      is_admin: 1, can_see_master: 1, can_see_spec: 1, can_see_design: 1, can_see_dev: 1,
+      is_admin: 1, can_see_master: 1, can_see_spec: 1, can_see_design: 1, can_see_dev: 1, can_see_qa: 1,
     });
   } else {
     await UserModel.updateOne({ email: adminEmail }, { $set: { name: 'דניאל באבו' } });
@@ -307,4 +309,5 @@ export interface SessionUser {
   can_see_spec: number;
   can_see_design: number;
   can_see_dev: number;
+  can_see_qa: number;
 }

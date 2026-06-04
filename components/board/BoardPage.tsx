@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
 import BoardView from './BoardView';
 import CreateTaskModal from '@/components/task/CreateTaskModal';
 import { BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
@@ -16,8 +15,6 @@ function BoardPageInner({ team }: BoardPageProps) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
-  const searchParams = useSearchParams();
-  const initialOpen = searchParams.get('open');
 
   const load = useCallback(async () => {
     const url = team === 'Master' ? '/api/tasks' : `/api/tasks?team=${team}`;
@@ -74,7 +71,6 @@ function BoardPageInner({ team }: BoardPageProps) {
             team={team === 'Master' ? undefined : (team as Team)}
             onRefresh={load}
             showTeam={team === 'Master'}
-            initialOpenTaskId={initialOpen}
           />
         </div>
       )}

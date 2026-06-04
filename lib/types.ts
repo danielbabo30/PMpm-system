@@ -1,4 +1,4 @@
-export type Team = 'Specification' | 'Design' | 'Development';
+export type Team = 'Specification' | 'Design' | 'Development' | 'QA';
 export type Priority = 'Low' | 'Medium' | 'High' | 'Urgent';
 
 export type SpecStatus = 'Awaiting Spec' | 'In Spec' | 'Awaiting Client' | 'Done';
@@ -14,18 +14,24 @@ export type DevStatus =
   | 'Current Sprint'
   | 'Next Sprint'
   | 'Sprint After Next';
+export type QAStatus =
+  | 'Ready for QA'
+  | 'In QA'
+  | 'Return to Dev'
+  | 'QA Done';
 
-export type TaskStatus = SpecStatus | DesignStatus | DevStatus;
+export type TaskStatus = SpecStatus | DesignStatus | DevStatus | QAStatus;
 
-export type UserRole = 'מנתח מערכות' | 'UI' | 'UX' | 'מפתח Be' | 'מפתח Fe' | 'Fs' | 'ראש צוות פיתוח';
+export type UserRole = 'מנתח מערכות' | 'UI' | 'UX' | 'מפתח Be' | 'מפתח Fe' | 'Fs' | 'ראש צוות פיתוח' | 'QA';
 
-export const USER_ROLES: UserRole[] = ['מנתח מערכות', 'UI', 'UX', 'מפתח Be', 'מפתח Fe', 'Fs', 'ראש צוות פיתוח'];
+export const USER_ROLES: UserRole[] = ['מנתח מערכות', 'UI', 'UX', 'מפתח Be', 'מפתח Fe', 'Fs', 'ראש צוות פיתוח', 'QA'];
 
 export interface User {
   id: number;
   name: string;
   email: string | null;
   role: UserRole | null;
+  is_admin: number;
   daily_hours: number | null;
   created_at: string;
 }

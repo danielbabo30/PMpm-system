@@ -27,9 +27,10 @@ export default function NavBar() {
   // עיצוב לפני איפיון
   const allItems = [
     { href: '/master',   label: 'תצוגה כללית', key: 'can_see_master' },
-    { href: '/design',   label: 'עיצוב',     key: 'can_see_design' },
-    { href: '/spec',     label: 'איפיון',    key: 'can_see_spec'   },
-    { href: '/dev',      label: 'פיתוח',     key: 'can_see_dev'    },
+    { href: '/design',   label: 'עיצוב',       key: 'can_see_design' },
+    { href: '/spec',     label: 'איפיון',      key: 'can_see_spec'   },
+    { href: '/dev',      label: 'פיתוח',       key: 'can_see_dev'    },
+    { href: '/qa',       label: 'בדיקות',      key: 'can_see_qa'     },
   ] as const;
 
   const adminItems = [

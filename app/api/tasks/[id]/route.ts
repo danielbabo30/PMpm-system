@@ -11,6 +11,7 @@ import {
   getUserBySession,
   recordHistory,
 } from '@/db/mongodb';
+import { sendAssignmentEmail } from '@/lib/email';
 
 type Params = { params: { id: string } };
 
@@ -127,34 +128,50 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
     if (!updated) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    // ── Notifications ─────────────────────────────────────────────────────
-    if (
-      'assignee_id' in body &&
-      body.assignee_id != null &&
-      body.assignee_id !== existing.assignee_id
-    ) {
-      const teamPaths: Record<string, string> = {
-        Specification: 'spec',
-        Design: 'design',
-        Development: 'dev',
-      };
-      const team = updated.responsible_team ?? existing.responsible_team ?? '';
-      const teamPath = teamPaths[team] ?? 'master';
+    // ── Notifications + Email on assignment ──────────────────────────────
+    const token = req.cookies.get('pm-session')?.value;
+    const sessionUser = token ? await getUserBySession(token) : null;
+    const actorName = sessionUser?.name ?? 'מישהו';
+
+    // Fields that represent "assigning a person to a task"
+    const assignmentFields: Array<{ field: string; label: string }> = [
+      { field: 'assignee_id',    label: 'גורם מבצע'   },
+      { field: 'backend_dev_id', label: 'מפתח Back-end' },
+      { field: 'frontend_dev_id',label: 'מפתח Front-end' },
+    ];
+
+    for (const { field } of assignmentFields) {
+      if (!(field in body)) continue;
+      const newId  = body[field];
+      const oldId  = (existing as Record<string, unknown>)[field];
+      if (!newId || newId === oldId) continue;
+
+      // In-app notification
       const notifId = await getNextId('notifications');
       await NotificationModel.create({
         id: notifId,
-        user_id: body.assignee_id,
+        user_id: newId,
         type: 'assignment',
         message: `שויכת למשימה #${params.id}: ${existing.title}`,
-        link: `/${teamPath}?open=${params.id}`,
+        link: `/?task=${params.id}`,
       });
+
+      // Email — fire-and-forget (don't fail the request if email fails)
+      const assignee = await UserModel.findOne({ id: newId });
+      if (assignee?.email) {
+        sendAssignmentEmail({
+          toEmail:         assignee.email,
+          toName:          assignee.name,
+          taskId:          params.id,
+          taskTitle:       existing.title,
+          taskDescription: existing.description ?? null,
+          assignedBy:      actorName,
+        }).catch(err => console.error('[email:assignment]', err));
+      }
     }
 
     // ── History ───────────────────────────────────────────────────────────
-    const token = req.cookies.get('pm-session')?.value;
-    const sessionUser = token ? await getUserBySession(token) : null;
-    const actorId   = sessionUser?.id   ?? null;
-    const actorName = sessionUser?.name ?? 'משתמש';
+    const actorId = sessionUser?.id ?? null;
 
     const historyFields = [
       'title', 'description', 'responsible_team', 'status', 'priority',

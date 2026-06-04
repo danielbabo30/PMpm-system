@@ -9,7 +9,9 @@ import CommentThread from './CommentThread';
 import TaskHistoryPanel from './TaskHistoryPanel';
 import { TRANSFER_RULES, STATUS_LABELS, BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, Priority, TaskStatus } from '@/lib/types';
-import { Copy, Trash2, ArrowRightLeft, CheckSquare, Square, History } from 'lucide-react';
+import { Copy, Trash2, ArrowRightLeft, CheckSquare, Square, History, Sparkles } from 'lucide-react';
+import AISpecChat from './AISpecChat';
+import { useCurrentUser } from '@/lib/userContext';
 
 interface TaskModalProps {
   taskId: string | null;
@@ -18,6 +20,7 @@ interface TaskModalProps {
 }
 
 export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps) {
+  const { user } = useCurrentUser();
   const [task,         setTask]        = useState<Task | null>(null);
   const [editing,      setEditing]     = useState<Partial<Task>>({});
   const [saving,       setSaving]      = useState(false);
@@ -25,6 +28,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
   const [transferring, setTransferring]= useState<string | null>(null);
   const [error,        setError]       = useState('');
   const [showHistory,  setShowHistory] = useState(false);
+  const [showAISpec,   setShowAISpec]  = useState(false);
 
   const load = useCallback(async () => {
     if (!taskId) return;
@@ -96,12 +100,21 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
   const isDevTeam  = merged.responsible_team === 'Development';
   const statusOptions: TaskStatus[] = BOARD_COLUMNS[merged.responsible_team] as TaskStatus[];
 
-  // Role filters per team for the "גורם מבצע" picker
-  const assigneeRoles =
-    merged.responsible_team === 'Design'        ? (['UI', 'UX'] as const) :
-    merged.responsible_team === 'Specification' ? (['מנתח מערכות'] as const) :
+  // Role filters + auto-assign logic per team for the "גורם מבצע" picker
+  const assigneeRoles: import('@/lib/types').UserRole[] | undefined =
+    merged.responsible_team === 'Design'        ? ['UI', 'UX'] :
+    merged.responsible_team === 'Specification' ? ['מנתח מערכות'] :
+    merged.responsible_team === 'QA'            ? ['QA'] :
     undefined;
-  const autoAssignAssignee = merged.responsible_team === 'Specification';
+
+  // preferRole: auto-assign to the ONE person with this role
+  // (Design → UX by default; Spec/QA use autoAssign because their roles list is already narrow)
+  const assigneePreferRole: import('@/lib/types').UserRole | undefined =
+    merged.responsible_team === 'Design' ? 'UX' : undefined;
+
+  const autoAssignAssignee =
+    merged.responsible_team === 'Specification' ||
+    merged.responsible_team === 'QA';
 
   return (
     <Modal open onClose={() => { save(); onClose(); }} wide>
@@ -158,6 +171,17 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               ))}
             </div>
 
+            {/* AI Spec button — visible only for Specification team + admin users */}
+            {task.responsible_team === 'Specification' && user?.is_admin === 1 && (
+              <button
+                onClick={() => setShowAISpec(true)}
+                title="כתיבת אפיון עם AI"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-50 text-violet-600 hover:bg-violet-100 border border-violet-200 transition-colors"
+              >
+                <Sparkles size={14} />
+                אפיון AI
+              </button>
+            )}
             <button
               onClick={() => setShowHistory(h => !h)}
               title="היסטוריית פעולות"
@@ -186,7 +210,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               onChange={(e) => setEditing((p) => ({ ...p, responsible_team: e.target.value as Team }))}
               onBlur={save}
             >
-              {(['Specification', 'Design', 'Development'] as Team[]).map((t) => (
+              {(['Specification', 'Design', 'Development', 'QA'] as Team[]).map((t) => (
                 <option key={t} value={t}>{TEAM_LABELS[t]}</option>
               ))}
             </select>
@@ -221,8 +245,9 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             label="גורם מבצע"
             value={merged.assignee_id ?? null}
             onChange={id => setEditing(p => ({ ...p, assignee_id: id }))}
-            roles={assigneeRoles as import('@/lib/types').UserRole[] | undefined}
+            roles={assigneeRoles}
             autoAssign={autoAssignAssignee}
+            preferRole={assigneePreferRole}
           />
         </div>
 
@@ -264,10 +289,12 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             <div className="grid grid-cols-2 gap-3">
               <UserPicker label="מפתח Back-end" value={merged.backend_dev_id ?? null}
                 onChange={id => setEditing(p => ({ ...p, backend_dev_id: id }))}
-                roles={['מפתח Be', 'Fs']} />
+                roles={['מפתח Be', 'Fs', 'ראש צוות פיתוח']}
+                preferRole="ראש צוות פיתוח" />
               <UserPicker label="מפתח Front-end" value={merged.frontend_dev_id ?? null}
                 onChange={id => setEditing(p => ({ ...p, frontend_dev_id: id }))}
-                roles={['מפתח Fe', 'Fs']} />
+                roles={['מפתח Fe', 'Fs', 'ראש צוות פיתוח']}
+                preferRole="ראש צוות פיתוח" />
               <div className="flex flex-col gap-1">
                 <label className="text-sm font-medium text-gray-600">מאמץ Back-end</label>
                 <input type="number" className="border rounded-lg px-3 py-2 text-sm"
@@ -329,6 +356,15 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
       </div>
       </div>
       </div>
+      {/* AI Spec Chat overlay */}
+      {showAISpec && (
+        <AISpecChat
+          taskId={task.id}
+          taskTitle={task.title}
+          taskDescription={task.description ?? ''}
+          onClose={() => setShowAISpec(false)}
+        />
+      )}
     </Modal>
   );
 }
