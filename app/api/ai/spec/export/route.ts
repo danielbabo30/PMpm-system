@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
-  AlignmentType, BorderStyle, Table, TableRow, TableCell,
-  WidthType, ShadingType,
+  AlignmentType, BorderStyle,
 } from 'docx';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -33,15 +32,6 @@ function buildDocx(spec: SpecDocument, taskTitle: string): Document {
   }).format(new Date());
 
   const rtl = { bidirectional: true } as const;
-
-  const h1 = (text: string) =>
-    new Paragraph({
-      text,
-      heading: HeadingLevel.HEADING_1,
-      ...rtl,
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 300, after: 120 },
-    });
 
   const h2 = (text: string) =>
     new Paragraph({
@@ -210,7 +200,7 @@ function buildDocx(spec: SpecDocument, taskTitle: string): Document {
 // ── Route ─────────────────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
   try {
-    const { messages, taskTitle, taskDescription } = await req.json();
+    const { messages, taskTitle } = await req.json();
 
     // Ask Claude to produce the structured JSON spec
     const response = await client.messages.create({

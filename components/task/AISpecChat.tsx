@@ -9,7 +9,7 @@ interface Message {
 }
 
 interface AISpecChatProps {
-  taskId: string;
+  taskId?: string;
   taskTitle: string;
   taskDescription: string;
   onClose: () => void;
