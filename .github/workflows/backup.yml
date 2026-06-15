@@ -1,0 +1,44 @@
+name: MongoDB Daily Backup
+
+on:
+  schedule:
+    - cron: '0 1 * * *'   # כל יום בשעה 01:00 UTC (04:00 שעון ישראל)
+  workflow_dispatch:        # הרצה ידנית לפי דרישה
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Install mongodump
+        run: |
+          wget -qO - https://www.mongodb.org/static/pgp/server-7.0.asc | sudo apt-key add -
+          echo "deb [ arch=amd64,arm64 ] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/7.0 multiverse" | sudo tee /etc/apt/sources.list.d/mongodb-org-7.0.list
+          sudo apt-get update -qq
+          sudo apt-get install -y mongodb-database-tools
+
+      - name: Run mongodump
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: |
+          DATE=$(date +%Y-%m-%d)
+          mongodump --uri="$MONGODB_URI" --out="backup-$DATE" --gzip
+          echo "Backup created: backup-$DATE"
+          du -sh "backup-$DATE"
+
+      - name: Upload backup as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mongodb-backup-${{ github.run_id }}
+          path: backup-*
+          retention-days: 30
+          compression-level: 9
+
+      - name: Summary
+        run: |
+          DATE=$(date +%Y-%m-%d)
+          echo "## ✅ גיבוי הושלם בהצלחה" >> $GITHUB_STEP_SUMMARY
+          echo "- תאריך: $DATE" >> $GITHUB_STEP_SUMMARY
+          echo "- גודל: $(du -sh backup-$DATE | cut -f1)" >> $GITHUB_STEP_SUMMARY
+          echo "- שמירה: 30 יום" >> $GITHUB_STEP_SUMMARY
