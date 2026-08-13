@@ -71,7 +71,13 @@ function TaskModalProviderInner({ children }: { children: React.ReactNode }) {
         <TaskModal
           taskId={openId}
           onClose={closeTask}
-          onUpdate={() => { updateRef.current?.(); }}
+          onUpdate={() => {
+            if (updateRef.current) {
+              updateRef.current();
+            } else {
+              router.refresh();
+            }
+          }}
         />
       )}
     </TaskModalContext.Provider>

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB, VacationModel, getNextId } from '@/db/mongodb';
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   await connectDB();
 
-  const userId = Number(params.id);
+  const { id } = await params;
+  const userId = Number(id);
   const vacations = await VacationModel.find(
     { user_id: userId },
     { __v: 0, _id: 0 },
@@ -18,16 +19,17 @@ export async function GET(_req: NextRequest, { params }: Params) {
 export async function POST(req: NextRequest, { params }: Params) {
   await connectDB();
 
-  const userId = Number(params.id);
+  const { id } = await params;
+  const userId = Number(id);
   const body = await req.json();
 
   if (!body.start_date) {
     return NextResponse.json({ error: 'start_date required' }, { status: 400 });
   }
 
-  const id = await getNextId('vacations');
+  const vacId = await getNextId('vacations');
   const vacation = await VacationModel.create({
-    id,
+    id: vacId,
     user_id: userId,
     start_date: body.start_date,
     end_date: body.end_date || null,

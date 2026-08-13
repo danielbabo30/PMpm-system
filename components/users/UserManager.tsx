@@ -9,6 +9,17 @@ import type { User as UserType, UserVacation, UserRole } from '@/lib/types';
 import { USER_ROLES } from '@/lib/types';
 import { fmtDate } from '@/lib/dateUtils';
 
+const AVATAR_COLORS = [
+  'bg-blue-100 text-blue-700',
+  'bg-green-100 text-green-700',
+  'bg-purple-100 text-purple-700',
+  'bg-orange-100 text-orange-700',
+  'bg-pink-100 text-pink-700',
+  'bg-teal-100 text-teal-700',
+  'bg-yellow-100 text-yellow-700',
+  'bg-red-100 text-red-700',
+];
+
 const ROLE_COLORS: Record<UserRole, string> = {
   'מנתח מערכות':    'bg-purple-100 text-purple-700',
   'UI':              'bg-pink-100   text-pink-700',
@@ -287,6 +298,54 @@ function UserEditPanel({ user, onSaved, onCancel }: {
   );
 }
 
+// ── Employee summary table ────────────────────────────────────────────────────
+function EmployeeTable({ users }: { users: UserType[] }) {
+  const roleOrder = Object.fromEntries(USER_ROLES.map((r, i) => [r, i]));
+  const sorted = [...users].sort((a, b) => {
+    const ai = a.role ? (roleOrder[a.role as UserRole] ?? 999) : 999;
+    const bi = b.role ? (roleOrder[b.role as UserRole] ?? 999) : 999;
+    return ai !== bi ? ai - bi : a.name.localeCompare(b.name, 'he');
+  });
+
+  return (
+    <div className="bg-white border rounded-xl overflow-hidden sticky top-6">
+      <div className="px-4 py-3 border-b bg-gray-50 flex items-center gap-2">
+        <span className="text-sm font-semibold text-gray-700">עובדים</span>
+        <span className="text-xs text-gray-400 bg-gray-100 rounded-full px-1.5">{users.length}</span>
+      </div>
+      <div className="divide-y divide-gray-50 max-h-[calc(100vh-160px)] overflow-y-auto">
+        {sorted.map((u, idx) => {
+          const dailyHours = (u as unknown as { daily_hours: number | null }).daily_hours;
+          const avatarColor = AVATAR_COLORS[u.id % AVATAR_COLORS.length];
+          return (
+            <div key={u.id} className="flex items-center gap-2.5 px-3 py-2.5 hover:bg-gray-50 transition-colors">
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${avatarColor}`}>
+                {u.name[0]}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-gray-800 truncate">{u.name}</p>
+                {u.role && (
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-medium ${ROLE_COLORS[u.role as UserRole] ?? 'bg-gray-100 text-gray-600'}`}>
+                    {u.role}
+                  </span>
+                )}
+              </div>
+              {dailyHours != null && (
+                <span className="text-xs text-gray-500 shrink-0 tabular-nums bg-gray-50 px-1.5 py-0.5 rounded">
+                  {dailyHours}ש׳
+                </span>
+              )}
+            </div>
+          );
+        })}
+        {users.length === 0 && (
+          <div className="text-center text-xs text-gray-400 py-8">אין עובדים</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 export default function UserManager() {
   const [users, setUsers]     = useState<UserType[]>([]);
@@ -343,7 +402,14 @@ export default function UserManager() {
   };
 
   return (
-    <div className="max-w-xl mx-auto flex flex-col gap-6 p-6" dir="rtl">
+    <div className="max-w-5xl mx-auto flex gap-6 p-6 items-start" dir="rtl">
+      {/* Right column: employee table */}
+      <div className="w-64 shrink-0">
+        <EmployeeTable users={users} />
+      </div>
+
+      {/* Left column: management */}
+      <div className="flex-1 flex flex-col gap-6">
       <h2 className="text-xl font-bold text-gray-800">ניהול משתמשים</h2>
 
       {error && <div className="bg-red-50 text-red-600 text-sm px-3 py-2 rounded-lg">{error}</div>}
@@ -463,6 +529,7 @@ export default function UserManager() {
           </div>
         )}
       </div>
+      </div>{/* end left column */}
     </div>
   );
 }

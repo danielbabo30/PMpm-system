@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, UserModel } from '@/db/mongodb';
+import { connectDB, UserModel, getUserBySession } from '@/db/mongodb';
 
 type Params = { params: { id: string } };
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   await connectDB();
+
+  // Admin only
+  const token = req.cookies.get('pm-session')?.value;
+  const sessionUser = token ? await getUserBySession(token) : null;
+  if (!sessionUser?.is_admin) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
 
   const numId = Number(params.id);
   const body = await req.json();

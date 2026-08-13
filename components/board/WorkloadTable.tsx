@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import type { Task, Holiday, UserVacation, Sprint } from '@/lib/types';
 import { countWorkDays, countCombinedDaysOff, fmtDate } from '@/lib/dateUtils';
 import { Settings, X, Download } from 'lucide-react';
 import { exportSprintToExcel } from '@/lib/sprintExcel';
+import { useTaskModal } from '@/lib/taskModalContext';
+import SprintManagementModal from './SprintManagementModal';
 
 const SPRINT_STATUSES = ['Current Sprint', 'Next Sprint', 'Sprint After Next'] as const;
 
@@ -17,6 +19,7 @@ interface DevRow {
   feEffort: number;
   availableHours: number | null;
   dailyHours: number;
+  taskRefs: { id: string; title: string }[];
 }
 
 interface AllVacations { [userId: number]: UserVacation[] }
@@ -46,15 +49,27 @@ function buildWorkload(
         const availableDays = Math.max(0, totalDays - daysOff);
         availableHours = availableDays * dailyHours;
       }
-      map.set(id, { devId: id, devName: name, beEffort: 0, feEffort: 0, availableHours, dailyHours });
+      map.set(id, { devId: id, devName: name, beEffort: 0, feEffort: 0, availableHours, dailyHours, taskRefs: [] });
     }
     return map.get(id)!;
   };
 
   for (const t of tasks) {
-    if (t.status !== sprintStatus) continue;
-    if (t.backend_dev_id  && t.backend_dev_name)  ensure(t.backend_dev_id,  t.backend_dev_name).beEffort  += t.backend_effort  ?? 0;
-    if (t.frontend_dev_id && t.frontend_dev_name) ensure(t.frontend_dev_id, t.frontend_dev_name).feEffort += t.frontend_effort ?? 0;
+    // Include both Dev tasks in the sprint column AND non-Dev tasks planned for this sprint
+    const inSprint = t.status === sprintStatus ||
+      (t.sprint_plan === sprintStatus && t.responsible_team !== 'Development');
+    if (!inSprint) continue;
+    const ref = { id: t.id, title: t.title };
+    if (t.backend_dev_id && t.backend_dev_name) {
+      const row = ensure(t.backend_dev_id, t.backend_dev_name);
+      row.beEffort += t.backend_effort ?? 0;
+      if (!row.taskRefs.some(r => r.id === t.id)) row.taskRefs.push(ref);
+    }
+    if (t.frontend_dev_id && t.frontend_dev_name) {
+      const row = ensure(t.frontend_dev_id, t.frontend_dev_name);
+      row.feEffort += t.frontend_effort ?? 0;
+      if (!row.taskRefs.some(r => r.id === t.id)) row.taskRefs.push(ref);
+    }
   }
   return Array.from(map.values()).sort((a, b) => a.devName.localeCompare(b.devName, 'he'));
 }
@@ -162,13 +177,17 @@ function SprintConfigModal({
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
-export default function WorkloadTable({ tasks }: { tasks: Task[] }) {
+export default function WorkloadTable({ tasks, onRefresh }: { tasks: Task[]; onRefresh?: () => void }) {
   const [activeTab, setActiveTab]           = useState(0);
   const [holidays, setHolidays]             = useState<Holiday[]>([]);
   const [allVacations, setAllVacations]     = useState<AllVacations>({});
   const [userDailyHours, setUserDailyHours] = useState<UserHours>({});
   const [sprints, setSprints]               = useState<Sprint[]>([]);
   const [editingSprint, setEditingSprint]   = useState<Sprint | null>(null);
+  const [managingSprint, setManagingSprint] = useState<Sprint | null>(null);
+  const [openPopover, setOpenPopover]       = useState<number | null>(null);
+  const popoverRef                          = useRef<HTMLDivElement>(null);
+  const { openTask } = useTaskModal();
 
   useEffect(() => {
     fetch('/api/holidays').then(r => r.json()).then(setHolidays);
@@ -190,6 +209,17 @@ export default function WorkloadTable({ tasks }: { tasks: Task[] }) {
       setAllVacations(Object.fromEntries(entries));
     });
   }, []);
+
+  useEffect(() => {
+    if (openPopover === null) return;
+    const handler = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setOpenPopover(null);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [openPopover]);
 
   const saveSprint = async (id: number, data: Partial<Sprint>) => {
     const res = await fetch(`/api/sprints/${id}`, {
@@ -270,7 +300,7 @@ export default function WorkloadTable({ tasks }: { tasks: Task[] }) {
             }`}
           >
             <button
-              onClick={() => setActiveTab(i)}
+              onClick={() => { setActiveTab(i); setManagingSprint(sprint); }}
               className={`px-3 py-2.5 text-sm font-medium transition-colors ${
                 activeTab === i ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700'
               }`}
@@ -338,6 +368,33 @@ export default function WorkloadTable({ tasks }: { tasks: Task[] }) {
                           <span className="font-medium text-gray-800">{row.devName}</span>
                           <span className="text-xs text-gray-400">{fmtHours(row.dailyHours)} שע׳/יום</span>
                         </div>
+                        {/* Task count badge + popover */}
+                        <div className="relative" ref={openPopover === row.devId ? popoverRef : undefined}>
+                          <button
+                            onClick={() => setOpenPopover(openPopover === row.devId ? null : row.devId)}
+                            className="text-xs font-semibold bg-gray-100 hover:bg-blue-100 text-gray-600 hover:text-blue-700 px-2 py-0.5 rounded-full transition-colors"
+                            title="לחץ לצפייה במשימות"
+                          >
+                            {row.taskRefs.length} משימות
+                          </button>
+                          {openPopover === row.devId && (
+                            <div className="absolute top-7 right-0 z-30 bg-white border border-gray-200 rounded-xl shadow-xl py-1 min-w-[220px] max-h-60 overflow-y-auto">
+                              <div className="px-3 py-1.5 text-xs font-semibold text-gray-400 border-b">
+                                משימות {row.devName}
+                              </div>
+                              {row.taskRefs.map(t => (
+                                <button
+                                  key={t.id}
+                                  onClick={() => { setOpenPopover(null); openTask(t.id, onRefresh ?? (() => {})); }}
+                                  className="w-full text-right px-3 py-2 text-sm hover:bg-blue-50 hover:text-blue-700 transition-colors flex items-start gap-2"
+                                >
+                                  <span className="text-xs text-gray-400 shrink-0 mt-0.5">#{t.id}</span>
+                                  <span className="flex-1 text-right leading-snug">{t.title}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                         {overload && (
                           <span className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full">
                             עומס יתר
@@ -400,6 +457,15 @@ export default function WorkloadTable({ tasks }: { tasks: Task[] }) {
           sprint={editingSprint}
           onSave={saveSprint}
           onClose={() => setEditingSprint(null)}
+        />
+      )}
+
+      {managingSprint && (
+        <SprintManagementModal
+          sprint={managingSprint}
+          tasks={tasks.filter(t => t.status === SPRINT_STATUSES[sprints.findIndex(s => s.id === managingSprint.id)])}
+          onClose={() => setManagingSprint(null)}
+          onRefresh={onRefresh ?? (() => {})}
         />
       )}
     </div>

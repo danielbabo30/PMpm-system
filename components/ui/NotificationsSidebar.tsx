@@ -14,12 +14,14 @@ function formatTs(raw: string): string {
 }
 
 function NotifIcon({ type }: { type: string }) {
+  if (type === 'mention') return (
+    <span className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 bg-blue-100 text-blue-600 text-sm font-bold">@</span>
+  );
+  if (type === 'checklist') return (
+    <span className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 bg-purple-100 text-purple-600 text-sm">☑</span>
+  );
   return (
-    <span className={`text-xs px-1.5 py-0.5 rounded-full font-medium flex-shrink-0 ${
-      type === 'mention' ? 'bg-blue-100 text-blue-600' : 'bg-green-100 text-green-600'
-    }`}>
-      {type === 'mention' ? '@' : '→'}
-    </span>
+    <span className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 bg-green-100 text-green-600 text-sm font-bold">→</span>
   );
 }
 

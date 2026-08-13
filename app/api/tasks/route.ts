@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, TaskModel, formatTask, getNextTaskId } from '@/db/mongodb';
+import { connectDB, TaskModel, formatTask, getNextTaskId, markTaskUnread, getUserBySession } from '@/db/mongodb';
 
 const DEFAULT_STATUS: Record<string, string> = {
   Specification: 'Awaiting Spec',
@@ -14,10 +14,15 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const team = searchParams.get('team');
 
-    const filter: Record<string, unknown> = { is_archived: 0 };
-    if (team) filter.responsible_team = team;
+    let filter: Record<string, unknown> = { is_archived: 0 };
+    if (team === 'Development') {
+      // Also include non-Dev tasks that have been sprint-planned
+      filter = { is_archived: 0, $or: [{ responsible_team: 'Development' }, { sprint_plan: { $ne: null } }] };
+    } else if (team) {
+      filter.responsible_team = team;
+    }
 
-    const tasks = await TaskModel.find(filter).sort({ sequence: 1, sort_order: 1 });
+    const tasks = await TaskModel.find(filter).sort({ sort_order: 1, sequence: 1 });
 
     const formatted = await Promise.all(tasks.map((t) => formatTask(t)));
     return NextResponse.json(formatted);
@@ -64,6 +69,10 @@ export async function POST(req: NextRequest) {
       tests_passed: body.tests_passed ? 1 : 0,
       sort_order: maxOrder + 1,
     });
+
+    const token = req.cookies.get('pm-session')?.value;
+    const creator = token ? await getUserBySession(token) : null;
+    await markTaskUnread(id, creator?.id ?? null);
 
     const formatted = await formatTask(task);
     return NextResponse.json(formatted, { status: 201 });

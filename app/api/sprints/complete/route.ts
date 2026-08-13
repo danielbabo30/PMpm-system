@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   await connectDB();
 
   const body = await req.json();
-  const decisions: Record<string, 'done' | 'next' | 'backlog'> = body.decisions ?? {};
+  const decisions: Record<string, 'done' | 'next' | 'backlog' | 'keep'> = body.decisions ?? {};
 
   const currentSprint = await SprintModel.findOne({ sprint_order: 0 });
   if (!currentSprint) {
@@ -40,6 +40,8 @@ export async function POST(req: NextRequest) {
         { _id: taskId },
         { $set: { status: 'Awaiting Dev' } },
       );
+    } else if (decision === 'keep') {
+      // Leave task in Current Sprint — it carries over to the new sprint automatically
     }
   }
 

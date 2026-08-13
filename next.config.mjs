@@ -12,11 +12,11 @@ const nextConfig = {
             key: 'Content-Security-Policy',
             value: "frame-ancestors 'self' https://teams.microsoft.com https://*.teams.microsoft.com https://*.skype.com",
           },
-          // Remove the default X-Frame-Options so CSP takes over
-          {
-            key: 'X-Frame-Options',
-            value: 'ALLOWALL',
-          },
+          // X-Frame-Options removed — CSP frame-ancestors handles it for modern browsers
+          // ALLOWALL was a clickjacking vulnerability
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
         ],
       },
     ];

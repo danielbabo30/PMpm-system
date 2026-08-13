@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB, TaskModel, TaskLinkModel, getDuplicateTaskId, getNextId, getUserBySession, recordHistory } from '@/db/mongodb';
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: Params) {
+  const { id } = await params;
   await connectDB();
 
-  const original = await TaskModel.findById(params.id);
+  const original = await TaskModel.findById(id);
   if (!original) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const newId = await getDuplicateTaskId(original.sequence);
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   });
 
   // Copy all task links
-  const links = await TaskLinkModel.find({ task_id: params.id });
+  const links = await TaskLinkModel.find({ task_id: id });
   for (const link of links) {
     const linkId = await getNextId('task_links');
     await TaskLinkModel.create({
@@ -50,8 +51,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     newId,
     sessionUser?.id ?? null,
     sessionUser?.name ?? 'משתמש',
-    `שוכפל ממשימה #${params.id}`,
+    `שוכפל ממשימה #${id}`,
   );
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ success: true, newId });
 }

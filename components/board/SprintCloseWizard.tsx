@@ -2,9 +2,18 @@
 
 import { useState } from 'react';
 import { X, CheckCircle2, ArrowRight, Inbox, AlertTriangle } from 'lucide-react';
+
+function RotateCcw({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+      <path d="M3 3v5h5"/>
+    </svg>
+  );
+}
 import type { Task, Sprint } from '@/lib/types';
 
-type Decision = 'done' | 'next' | 'backlog';
+type Decision = 'done' | 'next' | 'backlog' | 'keep';
 
 interface Props {
   sprint: Sprint;
@@ -17,18 +26,21 @@ const DECISION_LABELS: Record<Decision, string> = {
   done:    'הושלמה',
   next:    'ספרינט הבא',
   backlog: 'בקלוג',
+  keep:    'ישאר בספרינט',
 };
 
 const DECISION_COLORS: Record<Decision, string> = {
   done:    'bg-green-100 text-green-700 border-green-300 ring-green-200',
   next:    'bg-blue-100  text-blue-700  border-blue-300  ring-blue-200',
   backlog: 'bg-gray-100  text-gray-600  border-gray-300  ring-gray-200',
+  keep:    'bg-amber-100 text-amber-700 border-amber-300 ring-amber-200',
 };
 
 const DECISION_ICONS: Record<Decision, React.ReactNode> = {
   done:    <CheckCircle2 size={13} />,
   next:    <ArrowRight   size={13} />,
   backlog: <Inbox        size={13} />,
+  keep:    <RotateCcw    size={13} />,
 };
 
 export default function SprintCloseWizard({ sprint, tasks, onClose, onComplete }: Props) {
@@ -45,6 +57,7 @@ export default function SprintCloseWizard({ sprint, tasks, onClose, onComplete }
   const doneTasks    = tasks.filter(t => decisions[t.id] === 'done');
   const nextTasks    = tasks.filter(t => decisions[t.id] === 'next');
   const backlogTasks = tasks.filter(t => decisions[t.id] === 'backlog');
+  const keepTasks    = tasks.filter(t => decisions[t.id] === 'keep');
 
   const handleComplete = async () => {
     setSaving(true);
@@ -104,7 +117,7 @@ export default function SprintCloseWizard({ sprint, tasks, onClose, onComplete }
                     </div>
                     {/* Decision buttons */}
                     <div className="flex gap-1.5 flex-shrink-0">
-                      {(['done', 'next', 'backlog'] as Decision[]).map(d => (
+                      {(['done', 'next', 'backlog', 'keep'] as Decision[]).map(d => (
                         <button
                           key={d}
                           onClick={() => set(task.id, d)}
@@ -126,10 +139,13 @@ export default function SprintCloseWizard({ sprint, tasks, onClose, onComplete }
 
             {/* Footer */}
             <div className="px-6 py-4 border-t bg-gray-50 rounded-b-2xl flex items-center justify-between">
-              <div className="flex gap-4 text-xs text-gray-500">
+              <div className="flex gap-4 text-xs text-gray-500 flex-wrap">
                 <span className="text-green-600 font-medium">{doneTasks.length} הושלמו</span>
                 <span className="text-blue-600 font-medium">{nextTasks.length} לספרינט הבא</span>
                 <span className="text-gray-500 font-medium">{backlogTasks.length} לבקלוג</span>
+                {keepTasks.length > 0 && (
+                  <span className="text-amber-600 font-medium">{keepTasks.length} נשארות</span>
+                )}
               </div>
               <button
                 onClick={() => setStep('confirm')}
@@ -175,6 +191,14 @@ export default function SprintCloseWizard({ sprint, tasks, onClose, onComplete }
                   tasks={backlogTasks}
                 />
               )}
+              {keepTasks.length > 0 && (
+                <Section
+                  icon={<RotateCcw size={15} className="text-amber-600" />}
+                  title={`ישארו בספרינט הנוכחי (${keepTasks.length})`}
+                  color="amber"
+                  tasks={keepTasks}
+                />
+              )}
 
               <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 text-sm text-blue-800">
                 <strong>לאחר הסיום:</strong> ספרינט הבא הבא → ספרינט הבא, ספרינט הבא → ספרינט נוכחי,
@@ -209,11 +233,11 @@ function Section({
 }: {
   icon: React.ReactNode;
   title: string;
-  color: 'green' | 'blue' | 'gray';
+  color: 'green' | 'blue' | 'gray' | 'amber';
   tasks: Task[];
 }) {
-  const bg = color === 'green' ? 'bg-green-50' : color === 'blue' ? 'bg-blue-50' : 'bg-gray-50';
-  const border = color === 'green' ? 'border-green-200' : color === 'blue' ? 'border-blue-200' : 'border-gray-200';
+  const bg     = { green: 'bg-green-50', blue: 'bg-blue-50', gray: 'bg-gray-50', amber: 'bg-amber-50' }[color];
+  const border = { green: 'border-green-200', blue: 'border-blue-200', gray: 'border-gray-200', amber: 'border-amber-200' }[color];
   return (
     <div className={`rounded-xl border ${border} ${bg} overflow-hidden`}>
       <div className="flex items-center gap-2 px-4 py-2.5 font-semibold text-sm text-gray-700 border-b border-inherit bg-white/60">

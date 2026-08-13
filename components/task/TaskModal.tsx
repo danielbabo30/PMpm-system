@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Modal from '@/components/ui/Modal';
+import { useTaskModal } from '@/lib/taskModalContext';
 import UserPicker from './UserPicker';
 import DescriptionEditor from './DescriptionEditor';
 import ExternalLinks from './ExternalLinks';
@@ -9,8 +10,9 @@ import CommentThread from './CommentThread';
 import TaskHistoryPanel from './TaskHistoryPanel';
 import { TRANSFER_RULES, STATUS_LABELS, BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, Priority, TaskStatus } from '@/lib/types';
-import { Copy, Trash2, ArrowRightLeft, CheckSquare, Square, History, Sparkles } from 'lucide-react';
+import { Copy, Trash2, ArrowRightLeft, CheckSquare, Square, History, Sparkles, Snowflake, Lock, LockOpen, Save, X, Archive } from 'lucide-react';
 import AISpecChat from './AISpecChat';
+import ChecklistView from './ChecklistView';
 import { useCurrentUser } from '@/lib/userContext';
 
 interface TaskModalProps {
@@ -21,28 +23,72 @@ interface TaskModalProps {
 
 export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps) {
   const { user } = useCurrentUser();
+  const { openTask } = useTaskModal();
   const [task,         setTask]        = useState<Task | null>(null);
   const [editing,      setEditing]     = useState<Partial<Task>>({});
   const [saving,       setSaving]      = useState(false);
   const [deleting,     setDeleting]    = useState(false);
   const [transferring, setTransferring]= useState<string | null>(null);
   const [error,        setError]       = useState('');
-  const [showHistory,  setShowHistory] = useState(false);
-  const [showAISpec,   setShowAISpec]  = useState(false);
+  const [showHistory,        setShowHistory]        = useState(false);
+  const [showAISpec,         setShowAISpec]         = useState(false);
+  const [showDeleteConfirm,  setShowDeleteConfirm]  = useState(false);
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
+  const [archiving,          setArchiving]          = useState(false);
+  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
+  const [duplicatedId,       setDuplicatedId]       = useState<string | null>(null);
+  const [duplicating,        setDuplicating]        = useState(false);
+  const [duplicates,         setDuplicates]         = useState<Task[]>([]);
+  const [showChecklist,      setShowChecklist]      = useState(false);
+  const duplicateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
+    if (!taskId) return;
+    const [taskRes, dupRes] = await Promise.all([
+      fetch(`/api/tasks/${taskId}`),
+      fetch(`/api/tasks/${taskId}/duplicates`).catch(() => null),
+    ]);
+    const data = await taskRes.json();
+    if (!data?.id) return; // guard against error responses
+    const dups = dupRes ? await dupRes.json().catch(() => []) : [];
+    setTask(data);
+    setDuplicates(Array.isArray(dups) ? dups : []);
+    setEditing({});
+    // Mark task as viewed by current user
+    fetch(`/api/tasks/${taskId}/view`, { method: 'POST' }).catch(() => {});
+  }, [taskId]);
+
+  // Reload task data without clearing unsaved edits (for immediate-save toggles)
+  const reloadTask = useCallback(async () => {
     if (!taskId) return;
     const res = await fetch(`/api/tasks/${taskId}`);
     const data = await res.json();
     setTask(data);
-    setEditing({});
   }, [taskId]);
 
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const { fromId, newId } = (e as CustomEvent<{ fromId: string; newId: string }>).detail;
+      if (fromId !== taskId) return;
+      setDuplicatedId(newId);
+      if (duplicateTimerRef.current) clearTimeout(duplicateTimerRef.current);
+      duplicateTimerRef.current = setTimeout(() => setDuplicatedId(null), 15000);
+    };
+    window.addEventListener('task-duplicated', handler);
+    return () => window.removeEventListener('task-duplicated', handler);
+  }, [taskId]);
+
   if (!task) return null;
 
-  const merged = { ...task, ...editing };
+  const merged   = { ...task, ...editing };
+  const isDirty  = Object.keys(editing).length > 0;
+
+  const handleClose = () => {
+    if (isDirty) { setShowUnsavedConfirm(true); return; }
+    onClose();
+  };
 
   const save = async () => {
     if (!Object.keys(editing).length) return;
@@ -67,10 +113,14 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
     const key = `${rule.toTeam}-${rule.toStatus}`;
     setError('');
     setTransferring(key);
+    // If the task is sprint-planned and moving to Development, land in that sprint directly
+    const toStatus = (rule.toTeam === 'Development' && task.sprint_plan)
+      ? task.sprint_plan
+      : rule.toStatus;
     const res = await fetch(`/api/tasks/${task.id}/transfer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ toTeam: rule.toTeam, toStatus: rule.toStatus }),
+      body: JSON.stringify({ toTeam: rule.toTeam, toStatus }),
     });
     setTransferring(null);
     if (!res.ok) {
@@ -83,12 +133,17 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
   };
 
   const duplicate = async () => {
-    await fetch(`/api/tasks/${task.id}/duplicate`, { method: 'POST' });
+    setDuplicating(true);
+    const res = await fetch(`/api/tasks/${task.id}/duplicate`, { method: 'POST' });
+    const data = await res.json();
+    setDuplicating(false);
+    if (data.newId) {
+      window.dispatchEvent(new CustomEvent('task-duplicated', { detail: { fromId: task.id, newId: data.newId } }));
+    }
     onUpdate();
   };
 
   const deleteTask = async () => {
-    if (!confirm('האם למחוק את המשימה?')) return;
     setDeleting(true);
     await fetch(`/api/tasks/${task.id}`, { method: 'DELETE' });
     setDeleting(false);
@@ -96,9 +151,21 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
     onClose();
   };
 
+  const archiveTask = async () => {
+    setArchiving(true);
+    await fetch(`/api/tasks/${task.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_archived: 1, status: 'Done' }),
+    });
+    setArchiving(false);
+    onUpdate();
+    onClose();
+  };
+
   const applicableTransfers = TRANSFER_RULES.filter((r) => r.fromTeam === task.responsible_team);
   const isDevTeam  = merged.responsible_team === 'Development';
-  const statusOptions: TaskStatus[] = BOARD_COLUMNS[merged.responsible_team] as TaskStatus[];
+  const statusOptions: TaskStatus[] = (BOARD_COLUMNS[merged.responsible_team] ?? []) as TaskStatus[];
 
   // Role filters + auto-assign logic per team for the "גורם מבצע" picker
   const assigneeRoles: import('@/lib/types').UserRole[] | undefined =
@@ -117,8 +184,8 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
     merged.responsible_team === 'QA';
 
   return (
-    <Modal open onClose={() => { save(); onClose(); }} wide>
-      <div className="flex gap-0 -mx-6 -my-4 min-h-0" dir="rtl">
+    <Modal open={true} onClose={handleClose} wide={true} noPadding={true}>
+      <div className="flex gap-0 flex-1 min-h-0" dir="rtl">
       {/* ── History panel (side) ── */}
       {showHistory && task && (
         <div className="w-80 flex-shrink-0 border-l border-gray-200 overflow-y-auto">
@@ -126,23 +193,43 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
         </div>
       )}
       {/* ── Main content ── */}
-      <div className="flex-1 min-w-0 overflow-y-auto px-6 py-4">
-      <div className="flex flex-col gap-5">
-        {/* Header row */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-0">
+      {/* ── Sticky header ── */}
+      <div className="px-6 pt-4 pb-3 border-b border-gray-100 bg-white flex-shrink-0">
         <div className="flex items-start gap-3">
           <div className="flex flex-col flex-1 gap-1">
             <div className="flex items-center gap-2 text-xs text-gray-400">
               <span>#{task.id}</span>
-              {task.parent_id && <span>← #{task.parent_id}</span>}
+              {task.parent_id && (
+                <button
+                  onClick={() => openTask(String(task.parent_id), onUpdate)}
+                  className="hover:text-blue-500 hover:underline transition-colors"
+                >
+                  ← #{task.parent_id}
+                </button>
+              )}
             </div>
             <input
               className="text-xl font-bold text-gray-900 border-b border-transparent hover:border-gray-200 focus:border-blue-400 focus:outline-none w-full py-1"
               value={merged.title ?? ''}
               onChange={(e) => setEditing((p) => ({ ...p, title: e.target.value }))}
-              onBlur={save}
             />
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Save button */}
+            <button
+              onClick={save}
+              disabled={saving || !isDirty}
+              title="שמור שינויים"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                isDirty
+                  ? 'bg-blue-500 text-white hover:bg-blue-600'
+                  : 'bg-gray-100 text-gray-300 cursor-not-allowed'
+              } disabled:opacity-50`}
+            >
+              <Save size={14} />
+              {saving ? 'שומר...' : 'שמור'}
+            </button>
             {/* Flag toggle */}
             <div className="flex items-center rounded-lg border border-gray-200 overflow-hidden">
               {([0, 1, 2] as const).map((val) => (
@@ -156,7 +243,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
                       method: 'PATCH',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ flag: newFlag }),
-                    }).then(() => { load(); onUpdate(); });
+                    }).then(() => { reloadTask(); onUpdate(); });
                   }}
                   className={`px-2 py-1.5 text-sm transition-colors border-r last:border-r-0 border-gray-200 ${
                     merged.flag === val && val > 0
@@ -183,20 +270,71 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               </button>
             )}
             <button
+              onClick={() => setShowChecklist(c => !c)}
+              title="רשימת משימות"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                showChecklist
+                  ? 'bg-blue-500 text-white'
+                  : 'text-gray-500 hover:text-blue-600 hover:bg-blue-50 border border-gray-200'
+              }`}
+            >
+              <CheckSquare size={15} />
+              משימות
+            </button>
+            <button
               onClick={() => setShowHistory(h => !h)}
               title="היסטוריית פעולות"
               className={`p-2 rounded-lg transition-colors ${showHistory ? 'text-blue-600 bg-blue-50' : 'text-gray-400 hover:text-blue-500 hover:bg-blue-50'}`}
             >
               <History size={18} />
             </button>
-            <button onClick={duplicate} title="שכפל" className="p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg">
-              <Copy size={18} />
+            <button onClick={duplicate} disabled={duplicating} title="שכפל" className="p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg disabled:opacity-50">
+              {duplicating
+                ? <span className="block w-[18px] h-[18px] border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin" />
+                : <Copy size={18} />}
             </button>
-            <button onClick={deleteTask} disabled={deleting} title="מחק" className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-40">
+            {user?.is_admin === 1 && merged.status === 'Done' && !task.is_archived && (
+              <button
+                onClick={() => setShowArchiveConfirm(true)}
+                disabled={archiving}
+                title="סיים וסגור משימה"
+                className="p-2 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg disabled:opacity-40"
+              >
+                <Archive size={18} />
+              </button>
+            )}
+            <button onClick={() => setShowDeleteConfirm(true)} disabled={deleting} title="מחק" className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-40">
               <Trash2 size={18} />
+            </button>
+            <div className="w-px h-5 bg-gray-200" />
+            <button onClick={handleClose} title="סגור" className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg">
+              <X size={18} />
             </button>
           </div>
         </div>
+
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+      {showChecklist ? (
+        <ChecklistView taskId={task.id} />
+      ) : (
+      <div className="flex flex-col gap-5">
+
+        {duplicatedId && (
+          <div className="flex items-center justify-between gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3">
+            <div className="flex items-center gap-2 text-green-700 font-medium text-sm">
+              <span className="text-lg">✓</span>
+              <span>המשימה שוכפלה בהצלחה!</span>
+              <button
+                onClick={() => { setDuplicatedId(null); openTask(duplicatedId, onUpdate); }}
+                className="text-blue-600 hover:underline font-semibold"
+              >
+                עבור למשימה #{duplicatedId}
+              </button>
+            </div>
+            <button onClick={() => setDuplicatedId(null)} className="text-green-400 hover:text-green-600 text-lg leading-none">×</button>
+          </div>
+        )}
 
         {error && <div className="bg-red-50 text-red-600 text-sm px-3 py-2 rounded-lg">{error}</div>}
 
@@ -208,7 +346,6 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               className="border rounded-lg px-3 py-2 text-sm"
               value={merged.responsible_team}
               onChange={(e) => setEditing((p) => ({ ...p, responsible_team: e.target.value as Team }))}
-              onBlur={save}
             >
               {(['Specification', 'Design', 'Development', 'QA'] as Team[]).map((t) => (
                 <option key={t} value={t}>{TEAM_LABELS[t]}</option>
@@ -221,7 +358,6 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               className="border rounded-lg px-3 py-2 text-sm"
               value={merged.status}
               onChange={(e) => setEditing((p) => ({ ...p, status: e.target.value as TaskStatus }))}
-              onBlur={save}
             >
               {statusOptions.map((s) => (
                 <option key={s} value={s}>{STATUS_LABELS[s]}</option>
@@ -234,7 +370,6 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               className="border rounded-lg px-3 py-2 text-sm"
               value={merged.priority}
               onChange={(e) => setEditing((p) => ({ ...p, priority: e.target.value as Priority }))}
-              onBlur={save}
             >
               {['Low', 'Medium', 'High', 'Urgent'].map((p) => (
                 <option key={p} value={p}>{p === 'Low' ? 'נמוך' : p === 'Medium' ? 'בינוני' : p === 'High' ? 'גבוה' : 'דחוף'}</option>
@@ -257,58 +392,195 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
           <DescriptionEditor
             value={merged.description ?? ''}
             onChange={v => setEditing(p => ({ ...p, description: v }))}
-            onBlur={save}
             placeholder="תיאור המשימה..."
           />
         </div>
 
-        {/* Tests checkbox */}
-        <button
-          onClick={() => {
-            const newVal = !merged.tests_passed;
-            setEditing((p) => ({ ...p, tests_passed: newVal }));
-            fetch(`/api/tasks/${task.id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ tests_passed: newVal }),
-            }).then(() => onUpdate());
-          }}
-          className="flex items-center gap-2 text-sm text-gray-700 hover:text-green-600 w-fit"
-        >
-          {merged.tests_passed
-            ? <CheckSquare size={18} className="text-green-500" />
-            : <Square size={18} className="text-gray-400" />
-          }
-          בוצעו תרחישי בדיקות
-        </button>
+        {/* Tests checkbox + Freeze toggle */}
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => {
+              const newVal = !merged.tests_passed;
+              setEditing((p) => ({ ...p, tests_passed: newVal }));
+              fetch(`/api/tasks/${task.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tests_passed: newVal }),
+              }).then(() => { reloadTask(); onUpdate(); });
+            }}
+            className="flex items-center gap-2 text-sm text-gray-700 hover:text-green-600"
+          >
+            {merged.tests_passed
+              ? <CheckSquare size={18} className="text-green-500" />
+              : <Square size={18} className="text-gray-400" />
+            }
+            בוצעו תרחישי בדיקות
+          </button>
+
+          <button
+            onClick={() => {
+              const newVal = merged.is_frozen ? 0 : 1;
+              setEditing((p) => ({ ...p, is_frozen: newVal }));
+              fetch(`/api/tasks/${task.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ is_frozen: newVal }),
+              }).then(() => { reloadTask(); onUpdate(); });
+            }}
+            className={`flex items-center gap-2 text-sm transition-colors ${
+              merged.is_frozen
+                ? 'text-blue-500 hover:text-blue-700'
+                : 'text-gray-400 hover:text-blue-500'
+            }`}
+          >
+            <Snowflake size={18} className={merged.is_frozen ? 'text-blue-400' : 'text-gray-300'} />
+            משימה בהקפאה
+          </button>
+
+          <button
+            onClick={() => {
+              const newVal = merged.is_spec_locked ? 0 : 1;
+              setEditing((p) => ({ ...p, is_spec_locked: newVal }));
+              fetch(`/api/tasks/${task.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ is_spec_locked: newVal }),
+              }).then(() => { reloadTask(); onUpdate(); });
+            }}
+            className={`flex items-center gap-2 text-sm transition-colors ${
+              merged.is_spec_locked
+                ? 'text-purple-600 hover:text-purple-800'
+                : 'text-gray-400 hover:text-purple-500'
+            }`}
+          >
+            {merged.is_spec_locked
+              ? <Lock size={18} className="text-purple-500" />
+              : <LockOpen size={18} className="text-gray-300" />
+            }
+            אפיון סגור
+          </button>
+
+          <button
+            onClick={() => {
+              const newVal = merged.is_design_locked ? 0 : 1;
+              setEditing((p) => ({ ...p, is_design_locked: newVal }));
+              fetch(`/api/tasks/${task.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ is_design_locked: newVal }),
+              }).then(() => { reloadTask(); onUpdate(); });
+            }}
+            className={`flex items-center gap-2 text-sm transition-colors ${
+              merged.is_design_locked
+                ? 'text-pink-600 hover:text-pink-800'
+                : 'text-gray-400 hover:text-pink-500'
+            }`}
+          >
+            {merged.is_design_locked
+              ? <Lock size={18} className="text-pink-500" />
+              : <LockOpen size={18} className="text-gray-300" />
+            }
+            עיצוב סגור
+          </button>
+        </div>
+
+        {/* Progress */}
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-gray-500 shrink-0">התקדמות</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={merged.progress ?? 0}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              setEditing(p => ({ ...p, progress: val }));
+              fetch(`/api/tasks/${task.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ progress: val }),
+              }).then(() => { reloadTask(); onUpdate(); });
+            }}
+            className="flex-1 accent-blue-500"
+          />
+          <span className={`text-sm font-bold w-10 text-left tabular-nums ${
+            (merged.progress ?? 0) === 100 ? 'text-green-600' :
+            (merged.progress ?? 0) >= 50  ? 'text-blue-600'  : 'text-gray-600'
+          }`}>
+            {merged.progress ?? 0}%
+          </span>
+          {(merged.progress ?? 0) < 100 && (
+            <button
+              onClick={() => {
+                setEditing(p => ({ ...p, progress: 100 }));
+                fetch(`/api/tasks/${task.id}`, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ progress: 100 }),
+                }).then(() => { reloadTask(); onUpdate(); });
+              }}
+              className="shrink-0 text-xs px-2 py-1 rounded-md bg-green-100 text-green-700 hover:bg-green-200 font-medium transition-colors"
+            >
+              הושלם
+            </button>
+          )}
+        </div>
 
         {/* Dev-specific fields */}
         {isDevTeam && (
           <div className="border rounded-xl p-4 flex flex-col gap-3 bg-green-50">
-            <span className="text-sm font-semibold text-green-700">שדות פיתוח</span>
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-green-700">שדות פיתוח</span>
+              <div className="flex rounded-lg border border-green-200 overflow-hidden text-xs font-medium">
+                {(['both', 'backend', 'frontend'] as const).map((val) => (
+                  <button
+                    key={val}
+                    onClick={() => {
+                      const updates: Partial<Task> = { dev_side: val };
+                      if (val === 'frontend') { updates.backend_dev_id = null; updates.backend_effort = null; }
+                      if (val === 'backend')  { updates.frontend_dev_id = null; updates.frontend_effort = null; }
+                      setEditing(p => ({ ...p, ...updates }));
+                    }}
+                    className={`px-3 py-1.5 transition-colors ${
+                      merged.dev_side === val
+                        ? 'bg-green-600 text-white'
+                        : 'bg-white text-gray-500 hover:bg-green-50'
+                    }`}
+                  >
+                    {val === 'both' ? 'Full Stack' : val === 'backend' ? 'Back-end בלבד' : 'Front-end בלבד'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
-              <UserPicker label="מפתח Back-end" value={merged.backend_dev_id ?? null}
-                onChange={id => setEditing(p => ({ ...p, backend_dev_id: id }))}
-                roles={['מפתח Be', 'Fs', 'ראש צוות פיתוח']}
-                preferRole="ראש צוות פיתוח" />
-              <UserPicker label="מפתח Front-end" value={merged.frontend_dev_id ?? null}
-                onChange={id => setEditing(p => ({ ...p, frontend_dev_id: id }))}
-                roles={['מפתח Fe', 'Fs', 'ראש צוות פיתוח']}
-                preferRole="ראש צוות פיתוח" />
-              <div className="flex flex-col gap-1">
-                <label className="text-sm font-medium text-gray-600">מאמץ Back-end</label>
-                <input type="number" className="border rounded-lg px-3 py-2 text-sm"
-                  value={merged.backend_effort ?? ''}
-                  onChange={(e) => setEditing((p) => ({ ...p, backend_effort: e.target.value ? Number(e.target.value) : null }))}
-                  onBlur={save} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-sm font-medium text-gray-600">מאמץ Front-end</label>
-                <input type="number" className="border rounded-lg px-3 py-2 text-sm"
-                  value={merged.frontend_effort ?? ''}
-                  onChange={(e) => setEditing((p) => ({ ...p, frontend_effort: e.target.value ? Number(e.target.value) : null }))}
-                  onBlur={save} />
-              </div>
+              {(merged.dev_side === 'both' || merged.dev_side === 'backend') && (
+                <>
+                  <UserPicker label="מפתח Back-end" value={merged.backend_dev_id ?? null}
+                    onChange={id => setEditing(p => ({ ...p, backend_dev_id: id }))}
+                    roles={['מפתח Be', 'Fs', 'ראש צוות פיתוח']} />
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-600">מאמץ Back-end</label>
+                    <input type="number" className="border rounded-lg px-3 py-2 text-sm"
+                      value={merged.backend_effort ?? ''}
+                      onChange={(e) => setEditing((p) => ({ ...p, backend_effort: e.target.value ? Number(e.target.value) : null }))} />
+                  </div>
+                </>
+              )}
+              {(merged.dev_side === 'both' || merged.dev_side === 'frontend') && (
+                <>
+                  <UserPicker label="מפתח Front-end" value={merged.frontend_dev_id ?? null}
+                    onChange={id => setEditing(p => ({ ...p, frontend_dev_id: id }))}
+                    roles={['מפתח Fe', 'Fs', 'ראש צוות פיתוח']} />
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-600">מאמץ Front-end</label>
+                    <input type="number" className="border rounded-lg px-3 py-2 text-sm"
+                      value={merged.frontend_effort ?? ''}
+                      onChange={(e) => setEditing((p) => ({ ...p, frontend_effort: e.target.value ? Number(e.target.value) : null }))} />
+                  </div>
+                </>
+              )}
             </div>
 
             <button onClick={save} disabled={saving} className="bg-green-500 text-white text-sm px-4 py-2 rounded-lg hover:bg-green-600 w-fit">
@@ -349,13 +621,127 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
         {/* External links */}
         <ExternalLinks taskId={task.id} links={task.links ?? []} onRefresh={load} />
 
+        {duplicates.length > 0 && (
+          <>
+            <hr />
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Copy size={15} className="text-gray-400" />
+                <span className="text-sm font-semibold text-gray-600">משימות מקושרות ({duplicates.length})</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                {duplicates.map((dup) => (
+                  <button
+                    key={dup.id}
+                    onClick={() => openTask(dup.id, onUpdate)}
+                    className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-50 text-right transition-colors border border-gray-100"
+                  >
+                    <span className="text-xs text-gray-400 font-mono shrink-0">#{dup.id}</span>
+                    <span className="text-sm text-gray-700 flex-1 truncate">{dup.title}</span>
+                    <span className="text-xs text-gray-400 shrink-0">{dup.status}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
         <hr />
 
         {/* Comments */}
         <CommentThread taskId={task.id} comments={task.comments ?? []} onRefresh={load} />
       </div>
+      )}
       </div>
       </div>
+      </div>
+      {/* Unsaved changes confirmation */}
+      {showUnsavedConfirm && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30 rounded-xl" dir="rtl">
+          <div className="bg-white rounded-2xl shadow-xl p-6 mx-6 flex flex-col gap-4 max-w-sm w-full">
+            <div className="flex flex-col gap-1">
+              <span className="text-base font-bold text-gray-800">שינויים שלא נשמרו</span>
+              <span className="text-sm text-gray-500">יש שינויים שלא נשמרו. האם לצאת ללא שמירה?</span>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowUnsavedConfirm(false)}
+                className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg"
+              >
+                המשך עריכה
+              </button>
+              <button
+                onClick={() => { setShowUnsavedConfirm(false); setEditing({}); onClose(); }}
+                className="px-4 py-2 text-sm border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+              >
+                צא ללא שמירה
+              </button>
+              <button
+                onClick={async () => { setShowUnsavedConfirm(false); await save(); onClose(); }}
+                disabled={saving}
+                className="px-4 py-2 text-sm bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50"
+              >
+                {saving ? 'שומר...' : 'שמור וצא'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Archive confirmation overlay */}
+      {showArchiveConfirm && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30 rounded-xl" dir="rtl">
+          <div className="bg-white rounded-2xl shadow-xl p-6 mx-6 flex flex-col gap-4 max-w-sm w-full">
+            <div className="flex flex-col gap-1">
+              <span className="text-base font-bold text-gray-800">סיום וסגירת משימה</span>
+              <span className="text-sm text-gray-500">המשימה תוסתר מהבורד ותועבר לארכיון. ניתן לצפות בה בארכיון בכל עת.</span>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowArchiveConfirm(false)}
+                className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg"
+              >
+                ביטול
+              </button>
+              <button
+                onClick={() => { setShowArchiveConfirm(false); archiveTask(); }}
+                disabled={archiving}
+                className="px-4 py-2 text-sm bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:opacity-50"
+              >
+                {archiving ? 'מסיים...' : 'סיים וסגור'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete confirmation overlay */}
+      {showDeleteConfirm && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30 rounded-xl" dir="rtl">
+          <div className="bg-white rounded-2xl shadow-xl p-6 mx-6 flex flex-col gap-4 max-w-sm w-full">
+            <div className="flex flex-col gap-1">
+              <span className="text-base font-bold text-gray-800">מחיקת משימה</span>
+              <span className="text-sm text-gray-500">האם למחוק את המשימה? פעולה זו אינה ניתנת לביטול.</span>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowDeleteConfirm(false)}
+                className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg"
+              >
+                ביטול
+              </button>
+              <button
+                onClick={() => { setShowDeleteConfirm(false); deleteTask(); }}
+                disabled={deleting}
+                className="px-4 py-2 text-sm bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50"
+              >
+                {deleting ? 'מוחק...' : 'מחק'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* AI Spec Chat overlay */}
       {showAISpec && (
         <AISpecChat

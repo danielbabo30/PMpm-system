@@ -12,10 +12,12 @@ interface CreateTaskModalProps {
   defaultStatus?: string;
   onClose: () => void;
   onCreated: () => void;
+  /** Called with the new task's ID immediately after creation, before the modal fully closes */
+  onCreatedWithId?: (id: string) => void;
 }
 
 export default function CreateTaskModal({
-  open, defaultTeam = 'Specification', defaultStatus, onClose, onCreated,
+  open, defaultTeam = 'Specification', defaultStatus, onClose, onCreated, onCreatedWithId,
 }: CreateTaskModalProps) {
   const [title,          setTitle]          = useState('');
   const [description,    setDescription]    = useState('');
@@ -85,9 +87,11 @@ export default function CreateTaskModal({
       setError(d.error || 'שגיאה');
       return;
     }
+    const created = await res.json();
     reset();
-    onCreated();
     onClose();
+    onCreated();
+    if (onCreatedWithId && created?.id) onCreatedWithId(created.id);
   };
 
   return (
@@ -165,14 +169,12 @@ export default function CreateTaskModal({
                 value={backendDevId}
                 onChange={setBackendDevId}
                 roles={['מפתח Be', 'Fs', 'ראש צוות פיתוח']}
-                preferRole="ראש צוות פיתוח"
               />
               <UserPicker
                 label="מפתח Front-end"
                 value={frontendDevId}
                 onChange={setFrontendDevId}
                 roles={['מפתח Fe', 'Fs', 'ראש צוות פיתוח']}
-                preferRole="ראש צוות פיתוח"
               />
               <div className="flex flex-col gap-1">
                 <label className="text-sm font-medium text-gray-600">מאמץ Back-end</label>

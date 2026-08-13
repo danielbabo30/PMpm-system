@@ -34,8 +34,9 @@ export default function NavBar() {
   ] as const;
 
   const adminItems = [
-    { href: '/users',    label: 'משתמשים' },
-    { href: '/holidays', label: 'חופשות'  },
+    { href: '/management', label: 'ניהול'     },
+    { href: '/users',      label: 'משתמשים'  },
+    { href: '/holidays',   label: 'חופשות'   },
   ];
 
   const navItems = user

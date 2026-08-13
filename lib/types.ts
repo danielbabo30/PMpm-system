@@ -1,13 +1,14 @@
-export type Team = 'Specification' | 'Design' | 'Development' | 'QA';
+export type Team = 'Specification' | 'Design' | 'Development' | 'QA' | 'Management';
 export type Priority = 'Low' | 'Medium' | 'High' | 'Urgent';
 
-export type SpecStatus = 'Awaiting Spec' | 'In Spec' | 'Awaiting Client' | 'Done';
+export type SpecStatus = 'Opened Awaiting Spec' | 'Awaiting Spec' | 'In Spec' | 'Awaiting Client' | 'Done';
 export type DesignStatus =
   | 'Awaiting UX'
   | 'In UX'
   | 'Awaiting UI'
   | 'In UI'
-  | 'Awaiting Client Approval'
+  | 'Awaiting Client Approval UI'
+  | 'Awaiting Client Approval UX'
   | 'Done';
 export type DevStatus =
   | 'Awaiting Dev'
@@ -20,7 +21,8 @@ export type QAStatus =
   | 'Return to Dev'
   | 'QA Done';
 
-export type TaskStatus = SpecStatus | DesignStatus | DevStatus | QAStatus;
+export type MgmtStatus = 'Mgmt New' | 'Mgmt Awaiting Client' | 'Mgmt Approved';
+export type TaskStatus = SpecStatus | DesignStatus | DevStatus | QAStatus | MgmtStatus;
 
 export type UserRole = 'מנתח מערכות' | 'UI' | 'UX' | 'מפתח Be' | 'מפתח Fe' | 'Fs' | 'ראש צוות פיתוח' | 'QA';
 
@@ -51,6 +53,7 @@ export interface Comment {
   author_id: number | null;
   author_name: string | null;
   body: string;
+  images?: string[];
   created_at: string;
   replies?: Comment[];
 }
@@ -77,11 +80,18 @@ export interface Task {
   test_start_date: string | null;
   test_end_date: string | null;
   tests_passed: boolean;
+  progress: number;
+  dev_side: 'both' | 'backend' | 'frontend';
+  is_frozen: number;
+  is_spec_locked: number;
+  is_design_locked: number;
   flag: number;   // 0 = none, 1 = one flag, 2 = two flags
   sort_order: number;
   is_archived: number;
   archived_sprint_id: number | null;
   wip_from_sprint_id: number | null;
+  unread_for: number[];
+  sprint_plan: string | null;
   created_at: string;
   updated_at: string;
   links?: TaskLink[];

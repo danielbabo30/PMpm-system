@@ -2,19 +2,19 @@
 
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import BoardView from './BoardView';
-import CreateTaskModal from '@/components/task/CreateTaskModal';
 import { BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, TaskStatus } from '@/lib/types';
 import { Plus, RefreshCw } from 'lucide-react';
+import { useTaskModal } from '@/lib/taskModalContext';
 
 interface BoardPageProps {
   team: Team | 'Master';
 }
 
 function BoardPageInner({ team }: BoardPageProps) {
+  const { openTask } = useTaskModal();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
-  const [createOpen, setCreateOpen] = useState(false);
 
   const load = useCallback(async () => {
     const url = team === 'Master' ? '/api/tasks' : `/api/tasks?team=${team}`;
@@ -25,6 +25,18 @@ function BoardPageInner({ team }: BoardPageProps) {
   }, [team]);
 
   useEffect(() => { load(); }, [load]);
+
+  const createAndOpen = async () => {
+    const defaultStatus = (BOARD_COLUMNS[team as Team] as TaskStatus[])[0];
+    const res = await fetch('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: team, status: defaultStatus, priority: 'Medium' }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    openTask(String(data.id), load);
+  };
 
   const columns = BOARD_COLUMNS[team] as TaskStatus[];
 
@@ -49,7 +61,7 @@ function BoardPageInner({ team }: BoardPageProps) {
           </button>
           {team !== 'Master' && (
             <button
-              onClick={() => setCreateOpen(true)}
+              onClick={createAndOpen}
               className="flex items-center gap-2 bg-blue-500 text-white text-sm px-4 py-2 rounded-lg hover:bg-blue-600"
             >
               <Plus size={16} />
@@ -75,14 +87,6 @@ function BoardPageInner({ team }: BoardPageProps) {
         </div>
       )}
 
-      {team !== 'Master' && (
-        <CreateTaskModal
-          open={createOpen}
-          defaultTeam={team as Team}
-          onClose={() => setCreateOpen(false)}
-          onCreated={load}
-        />
-      )}
     </div>
   );
 }

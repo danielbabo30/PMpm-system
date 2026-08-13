@@ -52,3 +52,64 @@ body {
   border-color: #93c5fd;
   cursor: pointer;
 }
+
+/* Links inside the description editor */
+.description-editor a {
+  color: #2563eb;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.description-editor a:hover {
+  color: #1d4ed8;
+}
+
+/* Bullet lists inside the description editor */
+.description-editor ul {
+  list-style-type: disc;
+  padding-right: 1.5rem;
+  margin: 4px 0;
+}
+.description-editor ol {
+  list-style-type: decimal;
+  padding-right: 1.5rem;
+  margin: 4px 0;
+}
+.description-editor li {
+  margin: 2px 0;
+}
+
+/* Checklist inside the description editor */
+.description-editor ul.desc-checklist {
+  list-style: none;
+  padding-right: 0.25rem;
+}
+.description-editor ul.desc-checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.description-editor .chk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  border-radius: 50%;
+  border: 2px solid #d1d5db;
+  cursor: pointer;
+  margin-top: 2px;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.description-editor .chk[data-checked="true"] {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+.description-editor .chk[data-checked="true"]::after {
+  content: '✓';
+  color: white;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: bold;
+}

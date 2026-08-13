@@ -82,6 +82,21 @@ export default function MasterView() {
     'Sprint After Next': () => exportSprintToExcel(allTasks, 'Sprint After Next', sprints.find(s => s.sprint_order === 2)?.name ?? 'ספרינט הבא הבא'),
   } as const;
 
+  // Dynamic column labels: "ספרינט נוכחי - X" when a custom name is set
+  const SPRINT_DEFAULTS: Record<string, string> = {
+    'Current Sprint':    'ספרינט נוכחי',
+    'Next Sprint':       'ספרינט הבא',
+    'Sprint After Next': 'ספרינט הבא הבא',
+  };
+  const sprintColumnLabels: Partial<Record<import('@/lib/types').TaskStatus, string>> = {};
+  ([['Current Sprint', 0], ['Next Sprint', 1], ['Sprint After Next', 2]] as const).forEach(([status, order]) => {
+    const sprint = sprints.find(s => s.sprint_order === order);
+    const def = SPRINT_DEFAULTS[status];
+    if (sprint?.name && sprint.name !== def) {
+      (sprintColumnLabels as Record<string, string>)[status] = `${def} - ${sprint.name}`;
+    }
+  });
+
   return (
     <div className="flex flex-col h-full" dir="rtl">
       {/* Header */}
@@ -145,6 +160,7 @@ export default function MasterView() {
                       showTeam={false}
                       onTransfer={handleTransfer}
                       columnDownload={team === 'Development' ? sprintDownloads : undefined}
+                      columnLabels={sprintColumnLabels}
                     />
                   </div>
                 )}

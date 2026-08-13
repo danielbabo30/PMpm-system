@@ -88,11 +88,18 @@ const TaskSchema = new Schema({
   backend_effort:     Number,
   frontend_effort:    Number,
   tests_passed:       { type: Number, default: 0 },
+  progress:           { type: Number, default: 0 },
+  dev_side:           { type: String, default: 'both' }, // 'both' | 'backend' | 'frontend'
+  is_frozen:          { type: Number, default: 0 },
+  is_spec_locked:     { type: Number, default: 0 },
+  is_design_locked:   { type: Number, default: 0 },
   flag:               { type: Number, default: 0 },  // 0=none 1=one flag 2=two flags
   sort_order:         { type: Number, default: 0 },
   is_archived:        { type: Number, default: 0 },
   archived_sprint_id: Number,
   wip_from_sprint_id: Number,
+  unread_for:         { type: [Number], default: [] },
+  sprint_plan:        { type: String, default: null },
   created_at:         { type: String, default: () => new Date().toISOString() },
   updated_at:         { type: String, default: () => new Date().toISOString() },
 }, { _id: false });
@@ -127,6 +134,7 @@ const CommentSchema = new Schema({
   author_id:         Number,
   author_name:       String,
   body:              String,
+  images:            { type: [String], default: [] },
   created_at:        { type: String, default: () => new Date().toISOString() },
 });
 export const CommentModel = mongoose.models.Comment || mongoose.model('Comment', CommentSchema);
@@ -140,6 +148,20 @@ const TaskLinkSchema = new Schema({
   sort_order: { type: Number, default: 0 },
 });
 export const TaskLinkModel = mongoose.models.TaskLink || mongoose.model('TaskLink', TaskLinkSchema);
+
+// ── TaskChecklistItem ─────────────────────────────────────────────────────
+const TaskChecklistItemSchema = new Schema({
+  id:          { type: Number, unique: true },
+  task_id:     { type: String, required: true },
+  title:       { type: String, required: true },
+  description: String,
+  completed:    { type: Boolean, default: false },
+  assignee_ids: { type: [Number], default: [] },
+  sort_order:   { type: Number, default: 0 },
+  created_at:   { type: String, default: () => new Date().toISOString() },
+});
+export const TaskChecklistItemModel =
+  mongoose.models.TaskChecklistItem || mongoose.model('TaskChecklistItem', TaskChecklistItemSchema);
 
 // ── TaskHistory ───────────────────────────────────────────────────────────
 const TaskHistorySchema = new Schema({
@@ -215,7 +237,7 @@ export async function getNextTaskId(): Promise<{ id: string; sequence: number }>
 }
 
 export async function getDuplicateTaskId(parentSequence: number): Promise<string> {
-  let decimal = 5;
+  let decimal = 1;
   while (decimal < 100) {
     const candidateId = `${parentSequence}.${decimal}`;
     const existing = await TaskModel.findById(candidateId);
@@ -249,14 +271,28 @@ export async function formatTask(task: any) {
     backend_effort: task.backend_effort ?? null,
     frontend_effort: task.frontend_effort ?? null,
     tests_passed: task.tests_passed ?? 0,
+    progress: task.progress ?? 0,
+    dev_side: task.dev_side ?? 'both',
+    is_frozen: task.is_frozen ?? 0,
+    is_spec_locked: task.is_spec_locked ?? 0,
+    is_design_locked: task.is_design_locked ?? 0,
     flag: task.flag ?? 0,
     sort_order: task.sort_order ?? 0,
     is_archived: task.is_archived ?? 0,
     archived_sprint_id: task.archived_sprint_id ?? null,
     wip_from_sprint_id: task.wip_from_sprint_id ?? null,
+    unread_for: task.unread_for ?? [],
+    sprint_plan: task.sprint_plan ?? null,
     created_at: task.created_at,
     updated_at: task.updated_at,
   };
+}
+
+// ── Mark task unread for all users except actor ───────────────────────────
+export async function markTaskUnread(taskId: string, exceptUserId: number | null): Promise<void> {
+  const allUsers = await UserModel.find({}, { id: 1 });
+  const unreadFor = allUsers.map((u: { id: number }) => u.id).filter((id: number) => id !== exceptUserId);
+  await TaskModel.findByIdAndUpdate(taskId, { $set: { unread_for: unreadFor } });
 }
 
 // ── Seed defaults ─────────────────────────────────────────────────────────
@@ -269,7 +305,9 @@ async function seedDefaults() {
   const adminEmail = 'danielba@elad.co.il';
   const existing = await UserModel.findOne({ email: adminEmail });
   if (!existing) {
-    const hash = bcrypt.hashSync('6474546', 10);
+    const defaultPass = process.env.ADMIN_DEFAULT_PASSWORD;
+    if (!defaultPass) throw new Error('ADMIN_DEFAULT_PASSWORD env var is not set');
+    const hash = bcrypt.hashSync(defaultPass, 10);
     const id = await getNextId('users');
     await UserModel.create({
       id, name: 'דניאל באבו', email: adminEmail, password_hash: hash,

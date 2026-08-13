@@ -3,11 +3,13 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import BoardView from './BoardView';
 import WorkloadTable from './WorkloadTable';
-import CreateTaskModal from '@/components/task/CreateTaskModal';
 import SprintCloseWizard from './SprintCloseWizard';
+import { useTaskModal } from '@/lib/taskModalContext';
 import { BOARD_COLUMNS } from '@/lib/constants';
 import type { Task, TaskStatus, Sprint } from '@/lib/types';
 import { Plus, RefreshCw, Flag } from 'lucide-react';
+import PlanTaskModal from './PlanTaskModal';
+import AzureCsvModal from './AzureCsvModal';
 import { useCurrentUser } from '@/lib/userContext';
 import { exportSprintToExcel } from '@/lib/sprintExcel';
 
@@ -15,11 +17,13 @@ const DEV_COLUMNS = BOARD_COLUMNS['Development'] as TaskStatus[];
 
 function DevBoardInner() {
   const { user } = useCurrentUser();
+  const { openTask } = useTaskModal();
   const [tasks,          setTasks]          = useState<Task[]>([]);
   const [sprints,        setSprints]        = useState<Sprint[]>([]);
   const [loading,        setLoading]        = useState(true);
-  const [createOpen,     setCreateOpen]     = useState(false);
   const [wizardOpen,     setWizardOpen]     = useState(false);
+  const [planningFor,    setPlanningFor]    = useState<{ status: string; label: string } | null>(null);
+  const [azureExportFor, setAzureExportFor] = useState<{ status: string; sprintName: string } | null>(null);
 
   const load = useCallback(async () => {
     const [tasksRes, sprintsRes] = await Promise.all([
@@ -41,10 +45,43 @@ function DevBoardInner() {
   const currentTasks   = tasks.filter(t => t.status === 'Current Sprint');
 
   const sprintDownloads = {
-    'Current Sprint':    () => exportSprintToExcel(tasks, 'Current Sprint',    currentSprint?.name ?? 'ספרינט נוכחי'),
-    'Next Sprint':       () => exportSprintToExcel(tasks, 'Next Sprint',       nextSprint?.name    ?? 'ספרינט הבא'),
-    'Sprint After Next': () => exportSprintToExcel(tasks, 'Sprint After Next', afterSprint?.name   ?? 'ספרינט הבא הבא'),
+    'Current Sprint':    () => exportSprintToExcel(tasks, 'Current Sprint',    currentSprint?.name ?? 'ספרינט נוכחי', currentSprint),
+    'Next Sprint':       () => exportSprintToExcel(tasks, 'Next Sprint',       nextSprint?.name    ?? 'ספרינט הבא',   nextSprint),
+    'Sprint After Next': () => exportSprintToExcel(tasks, 'Sprint After Next', afterSprint?.name   ?? 'ספרינט הבא הבא', afterSprint),
   } as const;
+
+  const azureExportHandlers = {
+    'Next Sprint':       () => setAzureExportFor({ status: 'Next Sprint',       sprintName: nextSprint?.name  ?? 'ספרינט הבא' }),
+    'Sprint After Next': () => setAzureExportFor({ status: 'Sprint After Next', sprintName: afterSprint?.name ?? 'ספרינט הבא הבא' }),
+  } as const;
+
+  const sprintPlanHandlers = {
+    'Current Sprint':    () => setPlanningFor({ status: 'Current Sprint',    label: currentSprint?.name ?? 'ספרינט נוכחי' }),
+    'Next Sprint':       () => setPlanningFor({ status: 'Next Sprint',       label: nextSprint?.name    ?? 'ספרינט הבא' }),
+    'Sprint After Next': () => setPlanningFor({ status: 'Sprint After Next', label: afterSprint?.name   ?? 'ספרינט הבא הבא' }),
+  } as const;
+
+  const handleUnplanTask = async (taskId: string) => {
+    // Optimistic update so the card disappears immediately
+    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, sprint_plan: null } : t));
+    await fetch(`/api/tasks/${taskId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sprint_plan: null }),
+    });
+    load();
+  };
+
+  const createAndOpen = async () => {
+    const res = await fetch('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: 'Development', status: 'Awaiting Dev', priority: 'Medium' }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    openTask(String(data.id), load);
+  };
 
   const handleWizardComplete = () => {
     setWizardOpen(false);
@@ -76,7 +113,7 @@ function DevBoardInner() {
           )}
 
           <button
-            onClick={() => setCreateOpen(true)}
+            onClick={createAndOpen}
             className="flex items-center gap-2 bg-blue-500 text-white text-sm px-4 py-2 rounded-lg hover:bg-blue-600"
           >
             <Plus size={16} /> משימה חדשה
@@ -96,19 +133,25 @@ function DevBoardInner() {
               onRefresh={load}
               showTeam={false}
               columnDownload={sprintDownloads}
+              columnAzureExport={azureExportHandlers}
+              columnPlanTask={sprintPlanHandlers}
+              includePlanned
+              onUnplanTask={handleUnplanTask}
             />
           </div>
 
-          <WorkloadTable tasks={tasks} />
+          <WorkloadTable tasks={tasks} onRefresh={load} />
         </div>
       )}
 
-      <CreateTaskModal
-        open={createOpen}
-        defaultTeam="Development"
-        onClose={() => setCreateOpen(false)}
-        onCreated={load}
-      />
+      {planningFor && (
+        <PlanTaskModal
+          sprintStatus={planningFor.status as import('@/lib/types').TaskStatus}
+          sprintLabel={planningFor.label}
+          onClose={() => setPlanningFor(null)}
+          onPlanned={load}
+        />
+      )}
 
       {wizardOpen && currentSprint && (
         <SprintCloseWizard
@@ -116,6 +159,17 @@ function DevBoardInner() {
           tasks={currentTasks}
           onClose={() => setWizardOpen(false)}
           onComplete={handleWizardComplete}
+        />
+      )}
+
+      {azureExportFor && (
+        <AzureCsvModal
+          tasks={tasks.filter(t =>
+            t.status === azureExportFor.status ||
+            (t.sprint_plan === azureExportFor.status && t.responsible_team !== 'Development')
+          )}
+          sprintName={azureExportFor.sprintName}
+          onClose={() => setAzureExportFor(null)}
         />
       )}
 

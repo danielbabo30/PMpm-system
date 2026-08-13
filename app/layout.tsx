@@ -5,6 +5,7 @@ import { NotificationsProvider } from '@/lib/notificationsContext';
 import { TaskModalProvider } from '@/lib/taskModalContext';
 import NavBar from '@/components/ui/NavBar';
 import NotificationsSidebar from '@/components/ui/NotificationsSidebar';
+import NotificationToast from '@/components/ui/NotificationToast';
 
 export const metadata: Metadata = {
   title: 'מערכת ניהול פרויקטים',
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 {children}
               </main>
               <NotificationsSidebar />
+              <NotificationToast />
             </TaskModalProvider>
           </NotificationsProvider>
         </UserProvider>

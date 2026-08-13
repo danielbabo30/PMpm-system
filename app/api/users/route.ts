@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { connectDB, UserModel, getNextId } from '@/db/mongodb';
+import { connectDB, UserModel, getNextId, getUserBySession } from '@/db/mongodb';
 
 export async function GET() {
   try {
@@ -19,6 +19,13 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
   await connectDB();
+
+  // Admin only
+  const token = req.cookies.get('pm-session')?.value;
+  const sessionUser = token ? await getUserBySession(token) : null;
+  if (!sessionUser?.is_admin) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
 
   const body = await req.json();
 

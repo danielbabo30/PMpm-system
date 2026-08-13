@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import BoardView from './BoardView';
-import CreateTaskModal from '@/components/task/CreateTaskModal';
 import { BOARD_COLUMNS } from '@/lib/constants';
 import type { Task, TaskStatus } from '@/lib/types';
 import { Plus, RefreshCw } from 'lucide-react';
+import { useTaskModal } from '@/lib/taskModalContext';
 
 const QA_COLUMNS = BOARD_COLUMNS['QA'] as TaskStatus[];
 
@@ -18,9 +18,9 @@ const QA_ACCENT: Partial<Record<TaskStatus, string>> = {
 };
 
 export default function QABoardPage() {
-  const [tasks,       setTasks]       = useState<Task[]>([]);
-  const [loading,     setLoading]     = useState(true);
-  const [createOpen,  setCreateOpen]  = useState(false);
+  const { openTask } = useTaskModal();
+  const [tasks,   setTasks]   = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     const res  = await fetch('/api/tasks?team=QA');
@@ -30,6 +30,17 @@ export default function QABoardPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const createAndOpen = async () => {
+    const res = await fetch('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: 'QA', status: 'Ready for QA', priority: 'Medium' }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    openTask(String(data.id), load);
+  };
 
   return (
     <div className="flex flex-col h-full" dir="rtl">
@@ -47,7 +58,7 @@ export default function QABoardPage() {
             <RefreshCw size={16} />
           </button>
           <button
-            onClick={() => setCreateOpen(true)}
+            onClick={createAndOpen}
             className="flex items-center gap-2 bg-amber-500 text-white text-sm px-4 py-2 rounded-lg hover:bg-amber-600"
           >
             <Plus size={16} />
@@ -79,12 +90,6 @@ export default function QABoardPage() {
         </div>
       )}
 
-      <CreateTaskModal
-        open={createOpen}
-        defaultTeam="QA"
-        onClose={() => setCreateOpen(false)}
-        onCreated={load}
-      />
     </div>
   );
 }

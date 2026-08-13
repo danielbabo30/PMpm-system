@@ -19,12 +19,15 @@ export async function GET(req: NextRequest) {
     await connectDB();
 
     const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const numericId = /^\d+$/.test(q) ? parseInt(q, 10) : null;
+
+    const orClause = (base: object[]) => numericId !== null ? [...base, { _id: numericId }] : base;
 
     // Fetch active tasks first, then archived — limit each bucket
     const [active, archived] = await Promise.all([
       TaskModel.find({
         is_archived: 0,
-        $or: [{ title: regex }, { description: regex }],
+        $or: orClause([{ title: regex }, { description: regex }]),
       })
         .sort({ sequence: 1 })
         .limit(8)
@@ -32,7 +35,7 @@ export async function GET(req: NextRequest) {
 
       TaskModel.find({
         is_archived: { $ne: 0 },
-        $or: [{ title: regex }, { description: regex }],
+        $or: orClause([{ title: regex }, { description: regex }]),
       })
         .sort({ sequence: -1 })
         .limit(5)

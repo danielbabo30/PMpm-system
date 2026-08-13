@@ -6,6 +6,7 @@ import {
   UserModel,
   NotificationModel,
   getNextId,
+  markTaskUnread,
 } from '@/db/mongodb';
 import { sendMentionEmail } from '@/lib/email';
 
@@ -26,6 +27,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     author_id: c.author_id ?? null,
     author_name: c.author_name ?? null,
     body: c.body,
+    images: c.images ?? [],
     created_at: c.created_at,
     replies: replies
       .filter((r) => r.parent_comment_id === c.id)
@@ -36,6 +38,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
         author_id: r.author_id ?? null,
         author_name: r.author_name ?? null,
         body: r.body,
+        images: r.images ?? [],
         created_at: r.created_at,
         replies: [],
       })),
@@ -49,9 +52,14 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const body = await req.json();
 
-  if (!body.body?.trim()) {
+  const images: string[] = Array.isArray(body.images) ? body.images.slice(0, 10) : [];
+
+  if (!body.body?.trim() && images.length === 0) {
     return NextResponse.json({ error: 'Comment body required' }, { status: 400 });
   }
+
+  // Mark task unread for all users except the commenter
+  await markTaskUnread(params.id, body.author_id ?? null);
 
   const id = await getNextId('comments');
   const comment = await CommentModel.create({
@@ -60,11 +68,16 @@ export async function POST(req: NextRequest, { params }: Params) {
     parent_comment_id: body.parent_comment_id || null,
     author_id: body.author_id || null,
     author_name: body.author_name || 'משתמש',
-    body: body.body.trim(),
+    body: body.body?.trim() ?? '',
+    images,
   });
 
   // Create notifications + email for @mentions
-  const mentions = (body.body.match(/@(\S+)/g) ?? []).map((m: string) => m.slice(1));
+  // Support @[Full Name] (new) and @Word (legacy)
+  const text: string = body.body ?? '';
+  const mentions: string[] = [];
+  for (const m of text.matchAll(/@\[([^\]]+)\]/g)) mentions.push(m[1]);
+  for (const m of text.matchAll(/@([^\s@\[]+)/g)) mentions.push(m[1]);
 
   if (mentions.length > 0) {
     const task = await TaskModel.findById(params.id);
@@ -111,6 +124,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       author_id: comment.author_id ?? null,
       author_name: comment.author_name ?? null,
       body: comment.body,
+      images: comment.images ?? [],
       created_at: comment.created_at,
     },
     { status: 201 },

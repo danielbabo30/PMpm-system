@@ -33,10 +33,9 @@ export default function UserPicker({
     fetch('/api/users').then(r => r.json()).then(setUsers);
   }, []);
 
-  // Users shown in the dropdown
-  // Admin users always appear regardless of the role filter
+  // Users shown in the dropdown — filtered strictly by role when roles are provided
   const filtered = roles
-    ? users.filter(u => u.is_admin === 1 || (u.role && (roles as string[]).includes(u.role)))
+    ? users.filter(u => u.role && (roles as string[]).includes(u.role))
     : users;
 
   // Users matching the preferred role (used for targeted auto-assign)

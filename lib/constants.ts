@@ -1,22 +1,24 @@
 import type { Team, TaskStatus } from './types';
 
-export const TEAMS: Team[] = ['Specification', 'Design', 'Development', 'QA'];
+export const TEAMS: Team[] = ['Specification', 'Design', 'Development', 'QA', 'Management'];
 
 export const TEAM_LABELS: Record<Team, string> = {
   Specification: 'איפיון',
   Design:        'עיצוב',
   Development:   'פיתוח',
   QA:            'בדיקות',
+  Management:    'ניהול',
 };
 
 export const BOARD_COLUMNS: Record<Team | 'Master', TaskStatus[]> = {
-  Specification: ['Awaiting Spec', 'In Spec', 'Awaiting Client', 'Done'],
-  Design:        ['Awaiting UX', 'In UX', 'Awaiting UI', 'In UI', 'Awaiting Client Approval', 'Done'],
+  Management:    ['Mgmt New', 'Mgmt Awaiting Client', 'Mgmt Approved'],
+  Specification: ['Opened Awaiting Spec', 'Awaiting Spec', 'In Spec', 'Awaiting Client', 'Done'],
+  Design:        ['Awaiting UX', 'In UX', 'Awaiting Client Approval UX', 'Awaiting UI', 'In UI', 'Awaiting Client Approval UI', 'Done'],
   Development:   ['Awaiting Dev', 'Current Sprint', 'Next Sprint', 'Sprint After Next'],
   QA:            ['Ready for QA', 'In QA', 'Return to Dev', 'QA Done'],
   Master: [
-    'Awaiting Spec', 'In Spec', 'Awaiting Client',
-    'Awaiting UX', 'In UX', 'Awaiting UI', 'In UI', 'Awaiting Client Approval',
+    'Opened Awaiting Spec', 'Awaiting Spec', 'In Spec', 'Awaiting Client',
+    'Awaiting UX', 'In UX', 'Awaiting Client Approval UX', 'Awaiting UI', 'In UI', 'Awaiting Client Approval UI',
     'Awaiting Dev', 'Current Sprint', 'Next Sprint', 'Sprint After Next',
     'Ready for QA', 'In QA', 'Return to Dev', 'QA Done',
     'Done',
@@ -24,6 +26,10 @@ export const BOARD_COLUMNS: Record<Team | 'Master', TaskStatus[]> = {
 };
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
+  'Mgmt New':            'חדש',
+  'Mgmt Awaiting Client':'ממתין ללקוח',
+  'Mgmt Approved':       'מאושר',
+  'Opened Awaiting Spec':    'פותח ממתין לאיפיון',
   'Awaiting Spec':           'ממתין לאיפיון',
   'In Spec':                 'באיפיון',
   'Awaiting Client':         'ממתין ללקוח',
@@ -31,7 +37,8 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
   'In UX':                   'ב-UX',
   'Awaiting UI':             'ממתין ל-UI',
   'In UI':                   'ב-UI',
-  'Awaiting Client Approval':'ממתין לאישור לקוח',
+  'Awaiting Client Approval UI': 'ממתין לאישור לקוח UI',
+  'Awaiting Client Approval UX': 'ממתין לאישור לקוח UX',
   'Awaiting Dev':            'ממתין לפיתוח',
   'Current Sprint':          'ספרינט נוכחי',
   'Next Sprint':             'ספרינט הבא',
@@ -62,6 +69,7 @@ export const TEAM_COLORS: Record<Team, string> = {
   Design:        'bg-pink-100   text-pink-700',
   Development:   'bg-green-100  text-green-700',
   QA:            'bg-amber-100  text-amber-700',
+  Management:    'bg-indigo-100 text-indigo-700',
 };
 
 export interface TransferRule {
@@ -77,8 +85,10 @@ export const TRANSFER_RULES: TransferRule[] = [
   { label: 'שלח לפיתוח',    fromTeam: 'Specification', toTeam: 'Development',  toStatus: 'Awaiting Dev'  },
   { label: 'שלח לפיתוח',    fromTeam: 'Design',        toTeam: 'Development',  toStatus: 'Awaiting Dev'  },
   { label: 'החזר לאיפיון',  fromTeam: 'Design',        toTeam: 'Specification',toStatus: 'Awaiting Spec' },
-  { label: 'שלח לבדיקות',   fromTeam: 'Development',   toTeam: 'QA',           toStatus: 'Ready for QA'  },
-  { label: 'החזר לפיתוח',   fromTeam: 'QA',            toTeam: 'Development',  toStatus: 'Awaiting Dev'  },
+  { label: 'שלח לבדיקות',   fromTeam: 'Development',   toTeam: 'QA',            toStatus: 'Ready for QA'  },
+  { label: 'החזר לאיפיון',  fromTeam: 'Development',   toTeam: 'Specification', toStatus: 'Awaiting Spec' },
+  { label: 'החזר לעיצוב',   fromTeam: 'Development',   toTeam: 'Design',        toStatus: 'Awaiting UX'   },
+  { label: 'החזר לפיתוח',   fromTeam: 'QA',            toTeam: 'Development',   toStatus: 'Awaiting Dev'  },
 ];
 
 // All cross-team transfers — used in Master view
@@ -93,4 +103,5 @@ export const DEFAULT_STATUS: Record<Team, TaskStatus> = {
   Design:        'Awaiting UX',
   Development:   'Awaiting Dev',
   QA:            'Ready for QA',
+  Management:    'Mgmt New',
 };

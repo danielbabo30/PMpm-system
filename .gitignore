@@ -45,3 +45,5 @@ babo-managment-system/
 
 # Uploaded images
 /public/uploads/
+
+.vercel

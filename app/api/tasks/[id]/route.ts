@@ -13,7 +13,7 @@ import {
 } from '@/db/mongodb';
 import { sendAssignmentEmail } from '@/lib/email';
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 // ── Field display labels ──────────────────────────────────────────────────
 const FIELD_LABELS: Record<string, string> = {
@@ -27,6 +27,9 @@ const FIELD_LABELS: Record<string, string> = {
   backend_effort:  'מאמץ BE',
   frontend_effort: 'מאמץ FE',
   tests_passed:    'תרחישי בדיקות',
+  is_frozen:        'הקפאה',
+  is_spec_locked:   'אפיון סגור',
+  is_design_locked: 'עיצוב סגור',
   description:     'תיאור',
   flag:            'דגל',
 };
@@ -41,13 +44,14 @@ async function resolveUserName(id: number | null | undefined): Promise<string> {
 // ── GET ───────────────────────────────────────────────────────────────────
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
+    const { id } = await params;
     await connectDB();
 
-    const task = await TaskModel.findById(params.id);
+    const task = await TaskModel.findById(id);
     if (!task) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const allComments = await CommentModel.find({ task_id: params.id }).sort({ created_at: 1 });
-    const links = await TaskLinkModel.find({ task_id: params.id }).sort({ sort_order: 1 });
+    const allComments = await CommentModel.find({ task_id: id }).sort({ created_at: 1 });
+    const links = await TaskLinkModel.find({ task_id: id }).sort({ sort_order: 1 });
 
     const topLevel = allComments.filter((c) => !c.parent_comment_id);
     const replies = allComments.filter((c) => !!c.parent_comment_id);
@@ -93,18 +97,21 @@ export async function GET(_req: NextRequest, { params }: Params) {
 // ── PATCH ─────────────────────────────────────────────────────────────────
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
+    const { id } = await params;
     await connectDB();
 
     const body = await req.json();
 
-    const existing = await TaskModel.findById(params.id);
+    const existing = await TaskModel.findById(id);
     if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
     const allowed = [
       'title', 'description', 'responsible_team', 'status', 'priority',
-      'assignee_id', 'backend_dev_id', 'frontend_dev_id',
-      'backend_effort', 'frontend_effort', 'tests_passed', 'flag',
-      'sort_order', 'wip_from_sprint_id',
+      'assignee_id', 'backend_dev_id', 'frontend_dev_id', 'dev_side',
+      'backend_effort', 'frontend_effort', 'tests_passed', 'progress', 'is_frozen',
+      'is_spec_locked', 'is_design_locked', 'flag',
+      'sort_order', 'wip_from_sprint_id', 'sprint_plan',
+      'is_archived',
     ];
 
     const updates: Record<string, unknown> = {};
@@ -121,7 +128,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     updates.updated_at = new Date().toISOString();
 
     const updated = await TaskModel.findByIdAndUpdate(
-      params.id,
+      id,
       { $set: updates },
       { new: true },
     );
@@ -152,8 +159,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         id: notifId,
         user_id: newId,
         type: 'assignment',
-        message: `שויכת למשימה #${params.id}: ${existing.title}`,
-        link: `/?task=${params.id}`,
+        message: `שויכת למשימה #${id}: ${existing.title}`,
+        link: `/?task=${id}`,
       });
 
       // Email — fire-and-forget (don't fail the request if email fails)
@@ -162,7 +169,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         sendAssignmentEmail({
           toEmail:         assignee.email,
           toName:          assignee.name,
-          taskId:          params.id,
+          taskId:          id,
           taskTitle:       existing.title,
           taskDescription: existing.description ?? null,
           assignedBy:      actorName,
@@ -176,7 +183,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const historyFields = [
       'title', 'description', 'responsible_team', 'status', 'priority',
       'assignee_id', 'backend_dev_id', 'frontend_dev_id',
-      'backend_effort', 'frontend_effort', 'tests_passed', 'flag',
+      'backend_effort', 'frontend_effort', 'tests_passed', 'is_frozen',
+      'is_spec_locked', 'is_design_locked', 'flag',
     ];
 
     for (const field of historyFields) {
@@ -194,6 +202,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         action = 'עדכון תיאור';
       } else if (field === 'tests_passed') {
         action = `תרחישי בדיקות: ${newRaw ? 'בוצעו ✓' : 'לא בוצעו'}`;
+      } else if (field === 'is_frozen') {
+        action = newRaw ? 'משימה הוקפאה ❄️' : 'הקפאת משימה בוטלה';
+      } else if (field === 'is_spec_locked') {
+        action = newRaw ? 'אפיון סגור 🔒' : 'אפיון נפתח';
+      } else if (field === 'is_design_locked') {
+        action = newRaw ? 'עיצוב סגור 🔒' : 'עיצוב נפתח';
       } else if (field === 'flag') {
         const flagLabels: Record<number, string> = { 0: 'ללא דגל', 1: '🚩 דגל אחד', 2: '🚩🚩 שני דגלים' };
         action = `דגל: ${flagLabels[newRaw as number] ?? String(newRaw)}`;
@@ -207,7 +221,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         action = `${label}: ${oldStr} → ${newStr}`;
       }
 
-      await recordHistory(params.id, actorId, actorName, action);
+      await recordHistory(id, actorId, actorName, action);
+    }
+
+    // Propagate description to parent task if this is a child task
+    if ('description' in updates && updated.parent_id) {
+      await TaskModel.findByIdAndUpdate(
+        updated.parent_id,
+        { $set: { description: updates.description, updated_at: new Date().toISOString() } },
+      );
     }
 
     const formatted = await formatTask(updated);
@@ -221,8 +243,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 // ── DELETE ────────────────────────────────────────────────────────────────
 export async function DELETE(_req: NextRequest, { params }: Params) {
   try {
+    const { id } = await params;
     await connectDB();
-    const result = await TaskModel.deleteOne({ _id: params.id });
+    const result = await TaskModel.deleteOne({ _id: id });
     if (result.deletedCount === 0) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }

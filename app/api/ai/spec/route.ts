@@ -3,6 +3,20 @@ import Anthropic from '@anthropic-ai/sdk';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+// ── Rate limit: 20 AI requests per user per hour ───────────────────────────
+const aiRateMap = new Map<string, { count: number; resetAt: number }>();
+function checkAiRateLimit(sessionToken: string): boolean {
+  const now = Date.now();
+  const entry = aiRateMap.get(sessionToken);
+  if (!entry || now > entry.resetAt) {
+    aiRateMap.set(sessionToken, { count: 1, resetAt: now + 60 * 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= 20) return false;
+  entry.count++;
+  return true;
+}
+
 const SYSTEM_PROMPT = `אתה עוזר אישי מקצועי לניתוח מערכות (BA – Business Analyst).
 תפקידך לנהל ראיון דרישות מקצועי עם המנתח ולסייע לו לכתוב אפיון מלא ומקיף.
 
@@ -37,6 +51,11 @@ const SYSTEM_PROMPT = `אתה עוזר אישי מקצועי לניתוח מער
 
 export async function POST(req: NextRequest) {
   try {
+    const sessionToken = req.cookies.get('pm-session')?.value ?? req.headers.get('x-forwarded-for') ?? 'anon';
+    if (!checkAiRateLimit(sessionToken)) {
+      return NextResponse.json({ error: 'הגעת למגבלת השימוש ב-AI (20 בקשות לשעה). נסה שוב מאוחר יותר.' }, { status: 429 });
+    }
+
     const { messages, taskTitle, taskDescription } = await req.json();
 
     const contextNote = [
