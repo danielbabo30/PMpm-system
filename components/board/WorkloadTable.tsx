@@ -177,21 +177,25 @@ function SprintConfigModal({
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
-export default function WorkloadTable({ tasks, onRefresh }: { tasks: Task[]; onRefresh?: () => void }) {
+export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }: { tasks: Task[]; onRefresh?: () => void; sprints?: Sprint[] }) {
   const [activeTab, setActiveTab]           = useState(0);
   const [holidays, setHolidays]             = useState<Holiday[]>([]);
   const [allVacations, setAllVacations]     = useState<AllVacations>({});
   const [userDailyHours, setUserDailyHours] = useState<UserHours>({});
-  const [sprints, setSprints]               = useState<Sprint[]>([]);
+  const [sprintsLocal, setSprintsLocal]     = useState<Sprint[]>([]);
   const [editingSprint, setEditingSprint]   = useState<Sprint | null>(null);
   const [managingSprint, setManagingSprint] = useState<Sprint | null>(null);
   const [openPopover, setOpenPopover]       = useState<number | null>(null);
   const popoverRef                          = useRef<HTMLDivElement>(null);
   const { openTask } = useTaskModal();
 
+  const sprints = sprintsProp ?? sprintsLocal;
+
   useEffect(() => {
     fetch('/api/holidays').then(r => r.json()).then(setHolidays);
-    fetch('/api/sprints').then(r => r.json()).then(setSprints);
+    if (!sprintsProp) {
+      fetch('/api/sprints').then(r => r.json()).then(setSprintsLocal);
+    }
     fetch('/api/users').then(r => r.json()).then(async (users: Array<{ id: number; daily_hours: number | null }>) => {
       // Build daily_hours map
       const hoursMap: UserHours = {};
@@ -280,6 +284,7 @@ export default function WorkloadTable({ tasks, onRefresh }: { tasks: Task[]; onR
             tasks,
             sprintStatus,
             activeSprint?.name ?? sprintStatus,
+            activeSprint,
           )}
           disabled={sprintTaskCount === 0}
           title="הורד אקסל לספרינט זה"

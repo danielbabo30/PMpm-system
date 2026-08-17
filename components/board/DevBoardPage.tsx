@@ -140,7 +140,7 @@ function DevBoardInner() {
             />
           </div>
 
-          <WorkloadTable tasks={tasks} onRefresh={load} />
+          <WorkloadTable tasks={tasks} onRefresh={load} sprints={sprints} />
         </div>
       )}
 

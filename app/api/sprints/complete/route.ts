@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, SprintModel, TaskModel, getNextId } from '@/db/mongodb';
+import { connectDB, SprintModel, TaskModel } from '@/db/mongodb';
 
 /**
  * POST /api/sprints/complete
- * Body: { decisions: { [taskId: string]: 'done' | 'next' | 'backlog' } }
+ * Body: { decisions: { [taskId: string]: 'done' | 'next' | 'backlog' | 'keep' } }
  *
  * Steps:
  * 1. Apply per-task decisions (archive / move to Next Sprint / move to Awaiting Dev)
- * 2. Roll over: 'Next Sprint' → 'Current Sprint', 'Sprint After Next' → 'Next Sprint'
- * 3. Complete current sprint (sprint_order → -id, status → 'completed')
- * 4. Promote remaining active sprint orders (1→0, 2→1)
- * 5. Create new empty 'Sprint After Next' at order 2
+ * 2. Roll over task statuses: Next Sprint → Current Sprint, Sprint After Next → Next Sprint
+ * 3. Rotate sprint objects:
+ *    - Current (order=0) → park temporarily at order=99, then reset and move to order=2
+ *    - Next (order=1) → order=0
+ *    - Sprint After Next (order=2) → order=1
  */
 export async function POST(req: NextRequest) {
   await connectDB();
@@ -40,12 +41,11 @@ export async function POST(req: NextRequest) {
         { _id: taskId },
         { $set: { status: 'Awaiting Dev' } },
       );
-    } else if (decision === 'keep') {
-      // Leave task in Current Sprint — it carries over to the new sprint automatically
     }
+    // 'keep' → stays as Current Sprint, will become current again after rotation
   }
 
-  // 2. Roll over statuses (non-archived tasks only)
+  // 2. Roll over task statuses
   await TaskModel.updateMany(
     { status: 'Next Sprint', is_archived: 0 },
     { $set: { status: 'Current Sprint' } },
@@ -55,37 +55,38 @@ export async function POST(req: NextRequest) {
     { $set: { status: 'Next Sprint' } },
   );
 
-  // 3. Determine sprint_number for the completed sprint
-  const maxNumDoc = await SprintModel.findOne(
-    { sprint_number: { $exists: true, $ne: null } },
-  ).sort({ sprint_number: -1 });
-  const sprintNumber = (maxNumDoc?.sprint_number ?? 0) + 1;
+  // 3. Rotate sprint objects
+  // Park current at a temp order to avoid unique index conflicts
+  await SprintModel.updateOne(
+    { id: currentSprint.id },
+    { $set: { sprint_order: 99 } },
+  );
 
-  // 4. Mark current sprint completed
+  // Promote next → current, sprint-after-next → next
+  await SprintModel.updateOne({ sprint_order: 1 }, { $set: { sprint_order: 0 } });
+  await SprintModel.updateOne({ sprint_order: 2 }, { $set: { sprint_order: 1 } });
+
+  // Reset old current and place it as the new Sprint After Next
   await SprintModel.updateOne(
     { id: currentSprint.id },
     {
       $set: {
-        sprint_order: -currentSprint.id,
-        status: 'completed',
-        completed_at: new Date().toISOString(),
-        sprint_number: sprintNumber,
+        sprint_order:        2,
+        name:                'ספרינט חדש',
+        start_date:          null,
+        code_freeze_date:    null,
+        preprod_date:        null,
+        prod_date:           null,
+        testing_start_date:  null,
+        testing_end_date:    null,
+        qa_date:             null,
+        sprint_number:       null,
+        status:              'active',
+        completed_at:        null,
+        updated_at:          new Date().toISOString(),
       },
     },
   );
-
-  // 5. Promote active sprint orders: 1→0, 2→1
-  await SprintModel.updateOne({ sprint_order: 1 }, { $set: { sprint_order: 0 } });
-  await SprintModel.updateOne({ sprint_order: 2 }, { $set: { sprint_order: 1 } });
-
-  // 6. Create new 'Sprint After Next' at order 2
-  const newSprintId = await getNextId('sprints');
-  await SprintModel.create({
-    id: newSprintId,
-    sprint_order: 2,
-    name: 'ספרינט הבא הבא',
-    updated_at: new Date().toISOString(),
-  });
 
   return NextResponse.json({ success: true });
 }
