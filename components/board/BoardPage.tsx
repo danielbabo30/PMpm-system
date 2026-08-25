@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import BoardView from './BoardView';
 import PlanTaskModal from './PlanTaskModal';
+import AzureCsvModal from './AzureCsvModal';
 import { BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, TaskStatus, Sprint } from '@/lib/types';
 import { Plus, RefreshCw } from 'lucide-react';
@@ -17,10 +18,11 @@ interface BoardPageProps {
 
 function BoardPageInner({ team }: BoardPageProps) {
   const { openTask } = useTaskModal();
-  const [tasks,       setTasks]       = useState<Task[]>([]);
-  const [sprints,     setSprints]     = useState<Sprint[]>([]);
-  const [loading,     setLoading]     = useState(true);
-  const [planningFor, setPlanningFor] = useState<{ status: string; label: string } | null>(null);
+  const [tasks,          setTasks]          = useState<Task[]>([]);
+  const [sprints,        setSprints]        = useState<Sprint[]>([]);
+  const [loading,        setLoading]        = useState(true);
+  const [planningFor,    setPlanningFor]    = useState<{ status: string; label: string } | null>(null);
+  const [azureExportFor, setAzureExportFor] = useState<{ status: string; sprintName: string } | null>(null);
 
   const load = useCallback(async () => {
     const url = team === 'Master' ? '/api/tasks' : `/api/tasks?team=${team}`;
@@ -64,6 +66,13 @@ function BoardPageInner({ team }: BoardPageProps) {
     ? Object.fromEntries(
         SPRINT_STATUSES.map(s => [s, () => exportSprintToExcel(tasks, s, sprintLabel(s), sprintObj(s))])
       ) as Partial<Record<TaskStatus, () => void>>
+    : undefined;
+
+  const azureHandlers = hasSprintCols
+    ? ({
+        'Next Sprint':       () => setAzureExportFor({ status: 'Next Sprint',       sprintName: sprintLabel('Next Sprint') }),
+        'Sprint After Next': () => setAzureExportFor({ status: 'Sprint After Next', sprintName: sprintLabel('Sprint After Next') }),
+      } as Partial<Record<TaskStatus, () => void>>)
     : undefined;
 
   const handleUnplanTask = async (taskId: string) => {
@@ -127,6 +136,7 @@ function BoardPageInner({ team }: BoardPageProps) {
               showTeam={team === 'Master'}
               columnPlanTask={planHandlers}
               columnDownload={downloadHandlers}
+              columnAzureExport={azureHandlers}
               includePlanned={hasSprintCols}
               onUnplanTask={hasSprintCols ? handleUnplanTask : undefined}
             />
@@ -140,6 +150,17 @@ function BoardPageInner({ team }: BoardPageProps) {
           sprintLabel={planningFor.label}
           onClose={() => setPlanningFor(null)}
           onPlanned={load}
+        />
+      )}
+
+      {azureExportFor && (
+        <AzureCsvModal
+          tasks={tasks.filter(t =>
+            t.status === azureExportFor.status ||
+            (t.sprint_plan === azureExportFor.status && t.responsible_team !== 'Development')
+          )}
+          sprintName={azureExportFor.sprintName}
+          onClose={() => setAzureExportFor(null)}
         />
       )}
     </div>
