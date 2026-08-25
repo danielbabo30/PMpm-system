@@ -233,7 +233,9 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
     });
     if (res.ok) {
       const updated: Sprint = await res.json();
-      setSprints(prev => prev.map(s => s.id === updated.id ? updated : s));
+      setSprintsLocal(prev => prev.map(s => s.id === updated.id ? updated : s));
+      // If sprints come from parent, refresh parent data too
+      if (sprintsProp) onRefresh?.();
     }
   };
 
