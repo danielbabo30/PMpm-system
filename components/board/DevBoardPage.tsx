@@ -44,6 +44,14 @@ function DevBoardInner() {
   const afterSprint    = sprints.find(s => s.sprint_order === 2) ?? null;
   const currentTasks   = tasks.filter(t => t.status === 'Current Sprint');
 
+  const sprintNum = (s: typeof currentSprint) => s?.sprint_number ? ` - ${s.sprint_number}` : '';
+
+  const columnLabels = {
+    'Current Sprint':    `ספרינט נוכחי${sprintNum(currentSprint)}`,
+    'Next Sprint':       `ספרינט הבא${sprintNum(nextSprint)}`,
+    'Sprint After Next': `ספרינט הבא הבא${sprintNum(afterSprint)}`,
+  } as const;
+
   const sprintDownloads = {
     'Current Sprint':    () => exportSprintToExcel(tasks, 'Current Sprint',    currentSprint?.name ?? 'ספרינט נוכחי', currentSprint),
     'Next Sprint':       () => exportSprintToExcel(tasks, 'Next Sprint',       nextSprint?.name    ?? 'ספרינט הבא',   nextSprint),
@@ -132,6 +140,7 @@ function DevBoardInner() {
               team="Development"
               onRefresh={load}
               showTeam={false}
+              columnLabels={columnLabels}
               columnDownload={sprintDownloads}
               columnAzureExport={azureExportHandlers}
               columnPlanTask={sprintPlanHandlers}

@@ -116,18 +116,30 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
     if (!resolvedOverId || resolvedOverId === String(active.id)) return;
 
     const overTask = tasks.find((t) => t.id === resolvedOverId);
+
+    // For planned non-Dev tasks the visual column is sprint_plan, not status
+    const visualColumn = (t: Task): TaskStatus =>
+      (t.sprint_plan && t.responsible_team !== 'Development')
+        ? t.sprint_plan as TaskStatus
+        : t.status;
+
     const targetStatus: TaskStatus = overTask
-      ? overTask.status
+      ? visualColumn(overTask)
       : (overId as TaskStatus);
 
     setError('');
 
-    if (draggedTask.status !== targetStatus) {
+    const isPlanned = !!draggedTask.sprint_plan && draggedTask.responsible_team !== 'Development';
+    const sourceColumn = visualColumn(draggedTask);
+
+    if (sourceColumn !== targetStatus) {
       // ── Move to a different column ──────────────────────────────────────
+      // Planned non-Dev tasks: update sprint_plan, not status
+      const patch = isPlanned ? { sprint_plan: targetStatus } : { status: targetStatus };
       const res = await fetch(`/api/tasks/${draggedTask.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: targetStatus }),
+        body: JSON.stringify(patch),
       });
       if (!res.ok) {
         const d = await res.json();
