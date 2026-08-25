@@ -2,10 +2,14 @@
 
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import BoardView from './BoardView';
+import PlanTaskModal from './PlanTaskModal';
 import { BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
-import type { Task, Team, TaskStatus } from '@/lib/types';
+import type { Task, Team, TaskStatus, Sprint } from '@/lib/types';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useTaskModal } from '@/lib/taskModalContext';
+import { exportSprintToExcel } from '@/lib/sprintExcel';
+
+const SPRINT_STATUSES: TaskStatus[] = ['Current Sprint', 'Next Sprint', 'Sprint After Next'];
 
 interface BoardPageProps {
   team: Team | 'Master';
@@ -13,18 +17,64 @@ interface BoardPageProps {
 
 function BoardPageInner({ team }: BoardPageProps) {
   const { openTask } = useTaskModal();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [tasks,       setTasks]       = useState<Task[]>([]);
+  const [sprints,     setSprints]     = useState<Sprint[]>([]);
+  const [loading,     setLoading]     = useState(true);
+  const [planningFor, setPlanningFor] = useState<{ status: string; label: string } | null>(null);
 
   const load = useCallback(async () => {
     const url = team === 'Master' ? '/api/tasks' : `/api/tasks?team=${team}`;
-    const res = await fetch(url);
-    const data = await res.json();
-    setTasks(data);
+    const [tasksRes, sprintsRes] = await Promise.all([fetch(url), fetch('/api/sprints')]);
+    const tasksData   = await tasksRes.json();
+    const sprintsData = await sprintsRes.json();
+    setTasks(Array.isArray(tasksData)   ? tasksData   : []);
+    setSprints(Array.isArray(sprintsData) ? sprintsData : []);
     setLoading(false);
   }, [team]);
 
   useEffect(() => { load(); }, [load]);
+
+  const sprintByOrder = (order: number) => sprints.find(s => s.sprint_order === order) ?? null;
+  const currentSprint = sprintByOrder(0);
+  const nextSprint    = sprintByOrder(1);
+  const afterSprint   = sprintByOrder(2);
+
+  const columns = BOARD_COLUMNS[team] as TaskStatus[];
+  const hasSprintCols = columns.some(c => SPRINT_STATUSES.includes(c));
+
+  const sprintLabel = (status: TaskStatus): string => {
+    if (status === 'Current Sprint') return currentSprint?.name ?? 'ספרינט נוכחי';
+    if (status === 'Next Sprint')    return nextSprint?.name    ?? 'ספרינט הבא';
+    return afterSprint?.name ?? 'ספרינט הבא הבא';
+  };
+
+  const sprintObj = (status: TaskStatus): Sprint | null => {
+    if (status === 'Current Sprint') return currentSprint;
+    if (status === 'Next Sprint')    return nextSprint;
+    return afterSprint;
+  };
+
+  const planHandlers = hasSprintCols
+    ? Object.fromEntries(
+        SPRINT_STATUSES.map(s => [s, () => setPlanningFor({ status: s, label: sprintLabel(s) })])
+      ) as Partial<Record<TaskStatus, () => void>>
+    : undefined;
+
+  const downloadHandlers = hasSprintCols
+    ? Object.fromEntries(
+        SPRINT_STATUSES.map(s => [s, () => exportSprintToExcel(tasks, s, sprintLabel(s), sprintObj(s))])
+      ) as Partial<Record<TaskStatus, () => void>>
+    : undefined;
+
+  const handleUnplanTask = async (taskId: string) => {
+    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, sprint_plan: null } : t));
+    await fetch(`/api/tasks/${taskId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sprint_plan: null }),
+    });
+    load();
+  };
 
   const createAndOpen = async () => {
     const defaultStatus = (BOARD_COLUMNS[team as Team] as TaskStatus[])[0];
@@ -38,25 +88,18 @@ function BoardPageInner({ team }: BoardPageProps) {
     openTask(String(data.id), load);
   };
 
-  const columns = BOARD_COLUMNS[team] as TaskStatus[];
-
   return (
-    <div className="flex flex-col h-full" dir="rtl">
+    <div className="flex flex-col h-full overflow-hidden" dir="rtl">
       {/* Page header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b bg-white">
+      <div className="flex items-center justify-between px-6 py-4 border-b bg-white flex-shrink-0">
         <div>
           <h1 className="text-xl font-bold text-gray-800">
             {team === 'Master' ? 'תצוגה כללית' : `לוח ${TEAM_LABELS[team as Team]}`}
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            {tasks.length} משימות
-          </p>
+          <p className="text-sm text-gray-500 mt-0.5">{tasks.length} משימות</p>
         </div>
         <div className="flex gap-2">
-          <button
-            onClick={load}
-            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg"
-          >
+          <button onClick={load} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg">
             <RefreshCw size={16} />
           </button>
           {team !== 'Master' && (
@@ -72,21 +115,33 @@ function BoardPageInner({ team }: BoardPageProps) {
       </div>
 
       {loading ? (
-        <div className="flex-1 flex items-center justify-center text-gray-400">
-          טוען...
-        </div>
+        <div className="flex-1 flex items-center justify-center text-gray-400">טוען...</div>
       ) : (
-        <div className="flex-1 overflow-hidden flex flex-col pt-4">
-          <BoardView
-            columns={columns}
-            tasks={tasks}
-            team={team === 'Master' ? undefined : (team as Team)}
-            onRefresh={load}
-            showTeam={team === 'Master'}
-          />
+        <div className="flex-1 overflow-y-auto">
+          <div className="pt-4 overflow-x-auto">
+            <BoardView
+              columns={columns}
+              tasks={tasks}
+              team={team === 'Master' ? undefined : (team as Team)}
+              onRefresh={load}
+              showTeam={team === 'Master'}
+              columnPlanTask={planHandlers}
+              columnDownload={downloadHandlers}
+              includePlanned={hasSprintCols}
+              onUnplanTask={hasSprintCols ? handleUnplanTask : undefined}
+            />
+          </div>
         </div>
       )}
 
+      {planningFor && (
+        <PlanTaskModal
+          sprintStatus={planningFor.status as TaskStatus}
+          sprintLabel={planningFor.label}
+          onClose={() => setPlanningFor(null)}
+          onPlanned={load}
+        />
+      )}
     </div>
   );
 }
