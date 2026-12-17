@@ -5,7 +5,6 @@ import { ChevronDown, ChevronRight, Calendar, Package, Layers, Loader2 } from 'l
 import type { Sprint, Task } from '@/lib/types';
 import { fmtDate } from '@/lib/dateUtils';
 import { useTaskModal } from '@/lib/taskModalContext';
-import FeatureDashboard from './FeatureDashboard';
 import AddArchivedSprintModal from './AddArchivedSprintModal';
 
 import { sprintTitle, isNumericName } from '@/lib/sprintLabel';
@@ -355,7 +354,6 @@ export default function ArchivePage() {
         )}
       </div>
 
-      <FeatureDashboard />
     </div>
   );
 }

@@ -36,7 +36,12 @@ export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTa
       {/* Column header — white, thin coloured top border */}
       <div className={`flex items-center justify-between px-3 py-2.5 bg-white rounded-t-xl border border-b-0 border-gray-200 border-t-2 ${accentClass ?? 'border-t-slate-300'}`}>
         <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-gray-700">{customLabel ?? STATUS_LABELS[status]}</span>
+          <div className="flex flex-col">
+            {status === 'Current Sprint' && (
+              <span className="text-[10px] leading-none font-semibold text-emerald-600 mb-0.5">● ספרינט נוכחי</span>
+            )}
+            <span className={`text-sm font-semibold ${status === 'Current Sprint' ? 'text-emerald-700' : 'text-gray-700'}`}>{customLabel ?? STATUS_LABELS[status]}</span>
+          </div>
           {tasks.length > 0 && (
             <span className="text-xs bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full font-medium tabular-nums">
               {tasks.length}

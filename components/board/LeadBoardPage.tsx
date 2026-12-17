@@ -22,6 +22,7 @@ import type { Task, Sprint, TaskStatus, User } from '@/lib/types';
 import PlanTaskModal from './PlanTaskModal';
 import StageIcons from './StageIcons';
 import WorkloadTable from './WorkloadTable';
+import PastSprints from './PastSprints';
 
 import { sprintTitle } from '@/lib/sprintLabel';
 const SPRINT_STATUSES: TaskStatus[] = ['Current Sprint', 'Next Sprint', 'Sprint After Next'];
@@ -234,6 +235,7 @@ function LeadBoardInner() {
   const [tab,     setTab]     = useState(0);
   const [error,   setError]   = useState('');
   const [planning, setPlanning] = useState(false);
+  const [showPast, setShowPast] = useState(true);
   const [devFilter, setDevFilter] = useState<number | null>(null);
   const [activeDrag, setActiveDrag] = useState<{ task: Task; side: DevSide; colKey: string } | null>(null);
   const [overColKey, setOverColKey] = useState<string | null>(null);
@@ -498,11 +500,13 @@ function LeadBoardInner() {
   return (
     <div className="flex flex-col h-full overflow-hidden" dir="rtl">
       <div className="flex items-center justify-between px-6 py-4 border-b bg-white flex-shrink-0">
-        <div>
-          <h1 className="text-xl font-bold text-gray-800">תצוגת ראש צוות</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{shownCount} משימות בספרינט · גרור משימה בתוך העמודה לשינוי סדר, או בין מפתחים לשיוך מחדש</p>
-        </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-1 justify-start">
+          <Link
+            href="/dev"
+            className="text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-lg transition-colors"
+          >
+            מבט על
+          </Link>
           <select
             value={devFilter ?? ''}
             onChange={e => setDevFilter(e.target.value ? Number(e.target.value) : null)}
@@ -513,17 +517,22 @@ function LeadBoardInner() {
             {devOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
           <button
+            onClick={() => setShowPast(v => !v)}
+            className="text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 border border-gray-200 px-3 py-2 rounded-lg transition-colors"
+          >
+            {showPast ? 'הסתר ספרינטים קודמים' : 'הצג ספרינטים קודמים'}
+          </button>
+        </div>
+        <div className="text-center px-4 max-w-md flex-shrink">
+          <h1 className="text-xl font-bold text-gray-800">תצוגת מפתחים</h1>
+        </div>
+        <div className="flex-1 flex justify-end">
+          <button
             onClick={() => setPlanning(true)}
             className="text-sm font-medium text-purple-600 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-3 py-2 rounded-lg transition-colors"
           >
-            + שייך משימה לספרינט
+            + משימה מבקלוג
           </button>
-          <Link
-            href="/dev"
-            className="text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-lg transition-colors"
-          >
-            חזרה ללוח פיתוח
-          </Link>
         </div>
       </div>
 
@@ -561,6 +570,14 @@ function LeadBoardInner() {
             {/* own horizontal scroller so the scrollbar sits right under the columns */}
             <div className="overflow-x-auto pb-3" data-testid="lead-columns-scroll">
               <div className="flex gap-8 items-start w-max">
+                {showPast && (
+                  <section className="flex flex-col gap-2 flex-shrink-0">
+                    <h2 className="text-xs font-bold text-gray-500 tracking-wide px-1">ספרינטים קודמים</h2>
+                    <div className="flex gap-3 items-start">
+                      <PastSprints show />
+                    </div>
+                  </section>
+                )}
                 {renderGroup('Front-end', columns.frontend)}
                 {renderGroup('Back-end', columns.backend)}
               </div>

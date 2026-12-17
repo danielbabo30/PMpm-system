@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import BoardView from './BoardView';
 import WorkloadTable from './WorkloadTable';
+import PastSprints from './PastSprints';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import SprintCloseWizard from './SprintCloseWizard';
@@ -25,6 +26,7 @@ function DevBoardInner() {
   const router = useRouter();
   const [tasks,         setTasks]          = useState<Task[]>([]);
   const [sprints,        setSprints]        = useState<Sprint[]>([]);
+  const [showPast,        setShowPast]       = useState(true);
   const [loading,        setLoading]        = useState(true);
   const [wizardOpen,     setWizardOpen]     = useState(false);
   const [summaryOpen,    setSummaryOpen]    = useState(false);
@@ -105,7 +107,7 @@ function DevBoardInner() {
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 border-b bg-white flex-shrink-0">
         <div>
-          <h1 className="text-xl font-bold text-gray-800">לוח פיתוח</h1>
+          <h1 className="text-xl font-bold text-gray-800">מבט על</h1>
           <p className="text-sm text-gray-500 mt-0.5">{tasks.length} משימות</p>
         </div>
         <div className="flex gap-2 items-center">
@@ -113,11 +115,18 @@ function DevBoardInner() {
             <RefreshCw size={16} />
           </button>
 
+          <button
+            onClick={() => setShowPast(v => !v)}
+            className="flex items-center gap-2 border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          >
+            {showPast ? 'הסתר ספרינטים קודמים' : 'הצג ספרינטים קודמים'}
+          </button>
+
           <Link
             href="/dev/lead"
             className="flex items-center gap-2 border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
           >
-            תצוגת ראש צוות
+            תצוגת מפתחים
           </Link>
 
           {/* End Sprint button — admin or ראש צוות פיתוח only */}
@@ -152,6 +161,7 @@ function DevBoardInner() {
               onRefresh={load}
               showTeam={false}
               columnLabels={columnLabels}
+              leadingColumns={<PastSprints show={showPast} />}
               columnDownload={sprintDownloads}
               columnAzureExport={azureExportHandlers}
               columnPlanTask={sprintPlanHandlers}

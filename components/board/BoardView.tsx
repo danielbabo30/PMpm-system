@@ -47,6 +47,7 @@ interface BoardViewProps {
   columnDownload?: Partial<Record<TaskStatus, () => void>>;
   columnAzureExport?: Partial<Record<TaskStatus, () => void>>;
   columnLabels?: Partial<Record<TaskStatus, string>>;
+  leadingColumns?: React.ReactNode;
   columnPlanTask?: Partial<Record<TaskStatus, () => void>>;
   includePlanned?: boolean;
   onUnplanTask?: (taskId: string) => void;
@@ -56,7 +57,7 @@ interface BoardViewProps {
 
 const SPRINT_COLS = new Set<TaskStatus>(['Current Sprint', 'Next Sprint', 'Sprint After Next']);
 
-export default function BoardView({ columns, tasks, team, onRefresh, showTeam, onTransfer, columnAccentOverride, columnDownload, columnAzureExport, columnLabels, columnPlanTask, includePlanned, onUnplanTask, showEffortEdit, onEffortSaved }: BoardViewProps) {
+export default function BoardView({ columns, tasks, team, onRefresh, showTeam, onTransfer, columnAccentOverride, columnDownload, columnAzureExport, columnLabels, leadingColumns, columnPlanTask, includePlanned, onUnplanTask, showEffortEdit, onEffortSaved }: BoardViewProps) {
   const { openTask } = useTaskModal();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [error, setError] = useState('');
@@ -203,6 +204,7 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
         onDragEnd={handleDragEnd}
       >
         <div className="flex gap-4 overflow-x-auto pb-4 px-4 min-h-0 flex-1">
+          {leadingColumns}
           {columns.map((status) => (
             <Column
               key={status}

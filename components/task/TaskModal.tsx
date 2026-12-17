@@ -12,7 +12,6 @@ import TaskHistoryPanel from './TaskHistoryPanel';
 import { createAzureUs } from '@/lib/azureCreateUs'; // AZURE-DEV-BTN
 import { TRANSFER_RULES, STATUS_LABELS, BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, Priority, TaskStatus } from '@/lib/types';
-import { FEATURES } from '@/lib/types';
 import { sideProgress } from '@/lib/progress';
 import type { DevSide } from '@/lib/progress';
 import { Copy, Trash2, ArrowRightLeft, CheckSquare, Square, History, Sparkles, Snowflake, Lock, LockOpen, Save, X, Archive } from 'lucide-react';
@@ -621,6 +620,8 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
         </div>
 
         {/* Tests + environments */}
+        <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-gray-600">בדיקות</span>
         <div className="flex items-center gap-4 flex-wrap">
           <CheckToggle
             label="בוצעו תרחישי בדיקות"
@@ -654,32 +655,6 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             iconClass="text-emerald-600"
           />
         </div>
-
-        {/* Features */}
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-gray-600">פיצ׳ר</span>
-          <div className="flex flex-wrap gap-2">
-            {FEATURES.map(f => {
-              const selected = (merged.features ?? []).includes(f);
-              return (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setEditing(p => {
-                    const cur = ((p.features ?? merged.features) ?? []) as string[];
-                    return { ...p, features: cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f] };
-                  })}
-                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
-                    selected
-                      ? 'bg-blue-500 text-white border-blue-500'
-                      : 'bg-white text-gray-600 border-gray-200 hover:bg-blue-50'
-                  }`}
-                >
-                  {f}
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* Dev-specific fields */}

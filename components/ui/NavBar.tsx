@@ -29,7 +29,7 @@ export default function NavBar() {
     { href: '/master',   label: 'תצוגה כללית', key: 'can_see_master' },
     { href: '/design',   label: 'עיצוב',       key: 'can_see_design' },
     { href: '/spec',     label: 'איפיון',      key: 'can_see_spec'   },
-    { href: '/dev',      label: 'פיתוח',       key: 'can_see_dev'    },
+    { href: '/dev/lead', label: 'פיתוח',       key: 'can_see_dev'    },
     { href: '/qa',       label: 'בדיקות',      key: 'can_see_qa'     },
   ] as const;
 
@@ -55,7 +55,7 @@ export default function NavBar() {
               key={href}
               href={href}
               className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                pathname === href || pathname.startsWith(href + '/')
+                pathname === href || pathname.startsWith(href + '/') || (href === '/dev/lead' && pathname.startsWith('/dev'))
                   ? 'text-blue-600 bg-blue-50'
                   : 'text-gray-600 hover:text-blue-600 hover:bg-blue-50'
               }`}
