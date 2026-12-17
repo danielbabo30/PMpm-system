@@ -68,6 +68,7 @@ const SprintSchema = new Schema({
   status:              { type: String, default: 'active' },
   completed_at:        String,
   sprint_number:       Number,
+  task_ids:            { type: [String], default: [] },
   updated_at:          { type: String, default: () => new Date().toISOString() },
 });
 export const SprintModel = mongoose.models.Sprint || mongoose.model('Sprint', SprintSchema);
@@ -77,7 +78,7 @@ const TaskSchema = new Schema({
   _id:                String,   // custom ID like "1", "2.5"
   parent_id:          String,
   sequence:           Number,
-  title:              { type: String, required: true },
+  title:              { type: String, default: '' }, // empty while a new task's title is still being typed
   description:        String,
   responsible_team:   String,
   status:             String,
@@ -87,7 +88,17 @@ const TaskSchema = new Schema({
   frontend_dev_id:    Number,
   backend_effort:     Number,
   frontend_effort:    Number,
-  tests_passed:       { type: Number, default: 0 },
+  backend_remaining:  Number,
+  frontend_remaining: Number,
+  features:           { type: [String], default: [] },
+  backend_progress:   Number,
+  frontend_progress:  Number,
+  us_text:            String,
+  us_link:            String,
+  env_dev:            { type: Number, default: 0 },
+  env_preprod:        { type: Number, default: 0 },
+  env_prod:           { type: Number, default: 0 },
+  tests_passed:     { type: Number, default: 0 },
   progress:           { type: Number, default: 0 },
   dev_side:           { type: String, default: 'both' }, // 'both' | 'backend' | 'frontend'
   is_frozen:          { type: Number, default: 0 },
@@ -95,6 +106,7 @@ const TaskSchema = new Schema({
   is_design_locked:   { type: Number, default: 0 },
   flag:               { type: Number, default: 0 },  // 0=none 1=one flag 2=two flags
   sort_order:         { type: Number, default: 0 },
+  lead_order:         Number,   // manual order inside a team-lead-view column (null = automatic)
   is_archived:        { type: Number, default: 0 },
   archived_sprint_id: Number,
   wip_from_sprint_id: Number,
@@ -138,6 +150,31 @@ const CommentSchema = new Schema({
   created_at:        { type: String, default: () => new Date().toISOString() },
 });
 export const CommentModel = mongoose.models.Comment || mongoose.model('Comment', CommentSchema);
+
+// ── TaskAttachment (Word / PDF files stored in the DB) ───────────────────
+const TaskAttachmentSchema = new Schema({
+  id:               { type: Number, unique: true },
+  task_id:          String,
+  filename:         String,
+  mime:             String,
+  size:             Number,
+  data:             Buffer,
+  uploaded_by:      Number,
+  uploaded_by_name: String,
+  created_at:       { type: String, default: () => new Date().toISOString() },
+});
+export const TaskAttachmentModel =
+  mongoose.models.TaskAttachment || mongoose.model('TaskAttachment', TaskAttachmentSchema);
+
+// ── UploadedImage (images pasted into task descriptions, stored in the DB) ─
+const UploadedImageSchema = new Schema({
+  mime:       String,
+  size:       Number,
+  data:       Buffer,
+  created_at: { type: String, default: () => new Date().toISOString() },
+});
+export const UploadedImageModel =
+  mongoose.models.UploadedImage || mongoose.model('UploadedImage', UploadedImageSchema);
 
 // ── TaskLink ──────────────────────────────────────────────────────────────
 const TaskLinkSchema = new Schema({
@@ -270,6 +307,16 @@ export async function formatTask(task: any) {
     frontend_dev_name: task.frontend_dev_id ? (umap[task.frontend_dev_id] ?? null) : null,
     backend_effort: task.backend_effort ?? null,
     frontend_effort: task.frontend_effort ?? null,
+    backend_remaining: task.backend_remaining ?? null,
+    frontend_remaining: task.frontend_remaining ?? null,
+    features: task.features ?? [],
+    backend_progress: task.backend_progress ?? null,
+    frontend_progress: task.frontend_progress ?? null,
+    us_text: task.us_text ?? null,
+    us_link: task.us_link ?? null,
+    env_dev: task.env_dev ?? 0,
+    env_preprod: task.env_preprod ?? 0,
+    env_prod: task.env_prod ?? 0,
     tests_passed: task.tests_passed ?? 0,
     progress: task.progress ?? 0,
     dev_side: task.dev_side ?? 'both',
@@ -278,6 +325,7 @@ export async function formatTask(task: any) {
     is_design_locked: task.is_design_locked ?? 0,
     flag: task.flag ?? 0,
     sort_order: task.sort_order ?? 0,
+    lead_order: task.lead_order ?? null,
     is_archived: task.is_archived ?? 0,
     archived_sprint_id: task.archived_sprint_id ?? null,
     wip_from_sprint_id: task.wip_from_sprint_id ?? null,

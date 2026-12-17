@@ -3,7 +3,10 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import BoardView from './BoardView';
 import WorkloadTable from './WorkloadTable';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import SprintCloseWizard from './SprintCloseWizard';
+import ClientReportModal from './ClientReportModal';
 import { useTaskModal } from '@/lib/taskModalContext';
 import { BOARD_COLUMNS } from '@/lib/constants';
 import type { Task, TaskStatus, Sprint } from '@/lib/types';
@@ -13,15 +16,18 @@ import AzureCsvModal from './AzureCsvModal';
 import { useCurrentUser } from '@/lib/userContext';
 import { exportSprintToExcel } from '@/lib/sprintExcel';
 
+import { sprintTitle } from '@/lib/sprintLabel';
 const DEV_COLUMNS = BOARD_COLUMNS['Development'] as TaskStatus[];
 
 function DevBoardInner() {
   const { user } = useCurrentUser();
   const { openTask } = useTaskModal();
-  const [tasks,          setTasks]          = useState<Task[]>([]);
+  const router = useRouter();
+  const [tasks,         setTasks]          = useState<Task[]>([]);
   const [sprints,        setSprints]        = useState<Sprint[]>([]);
   const [loading,        setLoading]        = useState(true);
   const [wizardOpen,     setWizardOpen]     = useState(false);
+  const [summaryOpen,    setSummaryOpen]    = useState(false);
   const [planningFor,    setPlanningFor]    = useState<{ status: string; label: string } | null>(null);
   const [azureExportFor, setAzureExportFor] = useState<{ status: string; sprintName: string } | null>(null);
 
@@ -44,29 +50,27 @@ function DevBoardInner() {
   const afterSprint    = sprints.find(s => s.sprint_order === 2) ?? null;
   const currentTasks   = tasks.filter(t => t.status === 'Current Sprint');
 
-  const sprintNum = (s: typeof currentSprint) => s?.sprint_number ? ` - ${s.sprint_number}` : '';
-
   const columnLabels = {
-    'Current Sprint':    `ספרינט נוכחי${sprintNum(currentSprint)}`,
-    'Next Sprint':       `ספרינט הבא${sprintNum(nextSprint)}`,
-    'Sprint After Next': `ספרינט הבא הבא${sprintNum(afterSprint)}`,
+    'Current Sprint':    sprintTitle(currentSprint, 'ספרינט נוכחי'),
+    'Next Sprint':       sprintTitle(nextSprint, 'ספרינט הבא'),
+    'Sprint After Next': sprintTitle(afterSprint, 'ספרינט הבא הבא'),
   } as const;
 
   const sprintDownloads = {
-    'Current Sprint':    () => exportSprintToExcel(tasks, 'Current Sprint',    currentSprint?.name ?? 'ספרינט נוכחי', currentSprint),
-    'Next Sprint':       () => exportSprintToExcel(tasks, 'Next Sprint',       nextSprint?.name    ?? 'ספרינט הבא',   nextSprint),
-    'Sprint After Next': () => exportSprintToExcel(tasks, 'Sprint After Next', afterSprint?.name   ?? 'ספרינט הבא הבא', afterSprint),
+    'Current Sprint':    () => exportSprintToExcel(tasks, 'Current Sprint',    sprintTitle(currentSprint, 'ספרינט נוכחי'), currentSprint),
+    'Next Sprint':       () => exportSprintToExcel(tasks, 'Next Sprint',       sprintTitle(nextSprint, 'ספרינט הבא'),   nextSprint),
+    'Sprint After Next': () => exportSprintToExcel(tasks, 'Sprint After Next', sprintTitle(afterSprint, 'ספרינט הבא הבא'), afterSprint),
   } as const;
 
   const azureExportHandlers = {
-    'Next Sprint':       () => setAzureExportFor({ status: 'Next Sprint',       sprintName: nextSprint?.name  ?? 'ספרינט הבא' }),
-    'Sprint After Next': () => setAzureExportFor({ status: 'Sprint After Next', sprintName: afterSprint?.name ?? 'ספרינט הבא הבא' }),
+    'Next Sprint':       () => setAzureExportFor({ status: 'Next Sprint',       sprintName: sprintTitle(nextSprint, 'ספרינט הבא') }),
+    'Sprint After Next': () => setAzureExportFor({ status: 'Sprint After Next', sprintName: sprintTitle(afterSprint, 'ספרינט הבא הבא') }),
   } as const;
 
   const sprintPlanHandlers = {
-    'Current Sprint':    () => setPlanningFor({ status: 'Current Sprint',    label: currentSprint?.name ?? 'ספרינט נוכחי' }),
-    'Next Sprint':       () => setPlanningFor({ status: 'Next Sprint',       label: nextSprint?.name    ?? 'ספרינט הבא' }),
-    'Sprint After Next': () => setPlanningFor({ status: 'Sprint After Next', label: afterSprint?.name   ?? 'ספרינט הבא הבא' }),
+    'Current Sprint':    () => setPlanningFor({ status: 'Current Sprint',    label: sprintTitle(currentSprint, 'ספרינט נוכחי') }),
+    'Next Sprint':       () => setPlanningFor({ status: 'Next Sprint',       label: sprintTitle(nextSprint, 'ספרינט הבא') }),
+    'Sprint After Next': () => setPlanningFor({ status: 'Sprint After Next', label: sprintTitle(afterSprint, 'ספרינט הבא הבא') }),
   } as const;
 
   const handleUnplanTask = async (taskId: string) => {
@@ -84,7 +88,7 @@ function DevBoardInner() {
     const res = await fetch('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: 'Development', status: 'Awaiting Dev', priority: 'Medium' }),
+      body: JSON.stringify({ title: '', draft: true, responsible_team: 'Development', status: 'Awaiting Dev', priority: 'Medium' }),
     });
     if (!res.ok) return;
     const data = await res.json();
@@ -93,7 +97,7 @@ function DevBoardInner() {
 
   const handleWizardComplete = () => {
     setWizardOpen(false);
-    load();
+    setSummaryOpen(true); // show the closed sprint's summary screen
   };
 
   return (
@@ -109,8 +113,15 @@ function DevBoardInner() {
             <RefreshCw size={16} />
           </button>
 
+          <Link
+            href="/dev/lead"
+            className="flex items-center gap-2 border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          >
+            תצוגת ראש צוות
+          </Link>
+
           {/* End Sprint button — admin or ראש צוות פיתוח only */}
-          {currentSprint && (user?.is_admin === 1 || user?.role === 'ראש צוות פיתוח') && (
+          {currentSprint && (user?.is_admin === 1 || !!user?.role?.includes('ראש צוות')) && (
             <button
               onClick={() => setWizardOpen(true)}
               className="flex items-center gap-2 border border-orange-300 text-orange-600 bg-orange-50 hover:bg-orange-100 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
@@ -146,6 +157,8 @@ function DevBoardInner() {
               columnPlanTask={sprintPlanHandlers}
               includePlanned
               onUnplanTask={handleUnplanTask}
+              showEffortEdit
+              onEffortSaved={load}
             />
           </div>
 
@@ -168,6 +181,13 @@ function DevBoardInner() {
           tasks={currentTasks}
           onClose={() => setWizardOpen(false)}
           onComplete={handleWizardComplete}
+        />
+      )}
+
+      {summaryOpen && (
+        <ClientReportModal
+          initialSprint="latest"
+          onClose={() => { setSummaryOpen(false); router.push('/archive'); }}
         />
       )}
 

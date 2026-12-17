@@ -2,13 +2,29 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { usePathname } from 'next/navigation';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { TeamBadge } from '@/components/ui/Badge';
 import { ALL_TRANSFER_RULES, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, TaskStatus } from '@/lib/types';
 import { CheckSquare, User, ArrowRightLeft, Code2, Layers, Snowflake } from 'lucide-react';
+
+const ClockIcon = ({ size = 12 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+  </svg>
+);
+// AZURE-DEV-BTN (experimental, Dev board only) — remove this block + usages to revert
+const AzureDevOpsIcon = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+    <path d="M22 4.5v13.3l-5.3 4.2-8.2-3v3l-5.5-6.8 13.3 1.1V5.1L22 4.5zM17.3 5.4L9.5 2v2.9L2.8 7.3 2 16.7l4.4 1.5V8.9l10.9-3.5z"/>
+  </svg>
+);
 import { useCurrentUser } from '@/lib/userContext';
+import StageIcons from './StageIcons';
+import { sideProgress, taskSides } from '@/lib/progress';
+import { createAzureUs } from '@/lib/azureCreateUs'; // AZURE-DEV-BTN
 
 interface TaskCardProps {
   task: Task;
@@ -17,6 +33,8 @@ interface TaskCardProps {
   onTransfer?: (taskId: string, toTeam: Team, toStatus: TaskStatus) => void;
   showPlanned?: boolean;
   onUnplan?: () => void;
+  showEffortEdit?: boolean;
+  onEffortSaved?: () => void;
 }
 
 // Left-border accent per priority — the only "colour" on the card
@@ -38,10 +56,62 @@ const PRIORITY_TEXT: Record<string, string> = {
   Urgent: 'text-red-500',
 };
 
-export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlanned, onUnplan }: TaskCardProps) {
+export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlanned, onUnplan, showEffortEdit, onEffortSaved }: TaskCardProps) {
   const { user } = useCurrentUser();
+  const pathname = usePathname();
+  const onDevBoard = !!pathname?.startsWith('/dev'); // AZURE-DEV-BTN
+  const hasAzureLink = !!task.us_link && /^https?:\/\//i.test(task.us_link);
   const isUnread   = !!user && Array.isArray(task.unread_for) && task.unread_for.includes(user.id);
   const isPlanned  = !!showPlanned && !!task.sprint_plan && task.responsible_team !== 'Development';
+
+  // Effort inline edit state
+  const [effortOpen, setEffortOpen] = useState(false);
+  const [beVal,      setBeVal]      = useState<string>('');
+  const [feVal,      setFeVal]      = useState<string>('');
+  const [beRem,      setBeRem]      = useState<string>('');
+  const [feRem,      setFeRem]      = useState<string>('');
+  const [effortSaving, setEffortSaving] = useState(false);
+  const effortRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!effortOpen) return;
+    setBeVal(task.backend_effort    != null ? String(task.backend_effort)    : '');
+    setFeVal(task.frontend_effort   != null ? String(task.frontend_effort)   : '');
+    setBeRem(task.backend_remaining != null ? String(task.backend_remaining) : '');
+    setFeRem(task.frontend_remaining != null ? String(task.frontend_remaining) : '');
+    const handler = (e: MouseEvent) => {
+      if (effortRef.current && !effortRef.current.contains(e.target as Node)) setEffortOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [effortOpen, task.backend_effort, task.frontend_effort, task.backend_remaining, task.frontend_remaining]);
+
+  // Estimate change keeps the current progress %, so remaining = estimate × (1 − progress)
+  const remFor = (v: string, side: 'backend' | 'frontend') => {
+    const n = Number(v);
+    if (v === '' || !(n > 0)) return '';
+    return String(Math.round(n * (1 - sideProgress(task, side) / 100) * 10) / 10);
+  };
+  const changeBeEstimate = (v: string) => { setBeRem(remFor(v, 'backend'));  setBeVal(v); };
+  const changeFeEstimate = (v: string) => { setFeRem(remFor(v, 'frontend')); setFeVal(v); };
+
+  const saveEffort = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEffortSaving(true);
+    await fetch(`/api/tasks/${task.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        backend_effort:     beVal !== '' ? Number(beVal) : null,
+        frontend_effort:    feVal !== '' ? Number(feVal) : null,
+        backend_remaining:  beRem !== '' ? Number(beRem) : null,
+        frontend_remaining: feRem !== '' ? Number(feRem) : null,
+      }),
+    });
+    setEffortSaving(false);
+    setEffortOpen(false);
+    onEffortSaved?.();
+  };
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
@@ -105,12 +175,26 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
     : [];
 
   const hasDevInfo = isDevTask && (task.backend_dev_id || task.frontend_dev_id || task.backend_effort || task.frontend_effort);
-  const progress  = task.progress ?? 0;
 
-  // SVG progress border calculation
-  const svgPath  = `M 1 ${cardDims.h - 1} L ${cardDims.w - 1} ${cardDims.h - 1} L ${cardDims.w - 1} 1 L 1 1`;
-  const pathLen  = 2 * (cardDims.w - 2) + (cardDims.h - 2);
-  const drawnLen = (progress / 100) * pathLen;
+  // SVG progress border: the left edge is the spec/design indicator; the other three
+  // edges show progress — Back-end along the bottom, Front-end along the top.
+  // With a single side, that side gets the whole border.
+  const sides = taskSides(task);
+  const beP = sideProgress(task, 'backend');
+  const feP = sideProgress(task, 'frontend');
+  const bw = cardDims.w, bh = cardDims.h;
+  const wLen = bw - 2, hLen = bh - 2;
+  const midY = bh / 2;
+  const borderSegs: { key: string; d: string; len: number; pct: number }[] = [];
+  if (sides.be && sides.fe) {
+    const len = wLen + hLen / 2;
+    borderSegs.push({ key: 'be', d: `M 1 ${bh - 1} L ${bw - 1} ${bh - 1} L ${bw - 1} ${midY}`, len, pct: beP });
+    borderSegs.push({ key: 'fe', d: `M 1 1 L ${bw - 1} 1 L ${bw - 1} ${midY}`, len, pct: feP });
+  } else if (sides.fe) {
+    borderSegs.push({ key: 'fe', d: `M 1 1 L ${bw - 1} 1 L ${bw - 1} ${bh - 1} L 1 ${bh - 1}`, len: 2 * wLen + hLen, pct: feP });
+  } else {
+    borderSegs.push({ key: 'be', d: `M 1 ${bh - 1} L ${bw - 1} ${bh - 1} L ${bw - 1} 1 L 1 1`, len: 2 * wLen + hLen, pct: beP });
+  }
 
   // Planned (not-yet-dev) card — compact special styling
   if (isPlanned) {
@@ -142,7 +226,92 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
         </div>
         <div className="flex items-center gap-1.5">
           <span className="text-[11px] text-gray-400 font-mono shrink-0">#{task.id}</span>
-          <p className="text-sm font-medium text-gray-700 line-clamp-2 leading-snug">{task.title}</p>
+          <p className="text-sm font-medium text-gray-700 line-clamp-2 leading-snug">{task.title || <span className="text-gray-400 italic">ללא כותרת</span>}</p>
+        </div>
+        <div className="mt-1.5 flex items-center gap-2">
+          {(task.backend_effort || task.frontend_effort) && (
+            <div className="flex flex-col gap-0.5 flex-1">
+              {task.backend_effort ? (
+                <div className="flex items-center gap-1 text-[11px] text-purple-500">
+                  <Code2 size={10} className="shrink-0 text-purple-400" />
+                  <span>Backend · {task.backend_effort}h</span>
+                </div>
+              ) : null}
+              {task.frontend_effort ? (
+                <div className="flex items-center gap-1 text-[11px] text-purple-500">
+                  <Layers size={10} className="shrink-0 text-purple-400" />
+                  <span>Frontend · {task.frontend_effort}h</span>
+                </div>
+              ) : null}
+            </div>
+          )}
+          {showEffortEdit && (
+            <div className="relative shrink-0" ref={effortRef}>
+              <button
+                onClick={e => { e.stopPropagation(); setEffortOpen(v => !v); }}
+                title="הערכת שעות"
+                className="p-0.5 rounded text-purple-300 hover:text-purple-600 hover:bg-purple-100 transition-colors"
+              >
+                <ClockIcon size={12} />
+              </button>
+              {effortOpen && (
+                <div
+                  className="absolute bottom-full left-0 mb-1 bg-white border border-gray-200 rounded-xl shadow-lg p-3 z-50 min-w-[160px]"
+                  onClick={e => e.stopPropagation()}
+                >
+                  <p className="text-[11px] font-semibold text-gray-500 mb-2">הערכת שעות</p>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="grid grid-cols-[auto_4rem_4rem] gap-1.5 items-center text-[10px] text-gray-400">
+                      <span />
+                      <span className="text-center">הערכה</span>
+                      <span className="text-center">נותר</span>
+                    </div>
+                    <label className="grid grid-cols-[auto_4rem_4rem] gap-1.5 items-center text-[11px] text-gray-600">
+                      <span className="flex items-center gap-1.5"><Code2 size={10} className="text-gray-400 shrink-0" />BE</span>
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={beVal}
+                        onChange={e => changeBeEstimate(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-purple-400"
+                      />
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={beRem}
+                        onChange={e => setBeRem(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-purple-400"
+                      />
+                    </label>
+                    <label className="grid grid-cols-[auto_4rem_4rem] gap-1.5 items-center text-[11px] text-gray-600">
+                      <span className="flex items-center gap-1.5"><Layers size={10} className="text-gray-400 shrink-0" />FE</span>
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={feVal}
+                        onChange={e => changeFeEstimate(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-purple-400"
+                      />
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={feRem}
+                        onChange={e => setFeRem(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-purple-400"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    onClick={saveEffort}
+                    disabled={effortSaving}
+                    className="mt-2 w-full bg-purple-500 text-white text-[11px] font-medium rounded-lg py-1 hover:bg-purple-600 disabled:opacity-50 transition-colors"
+                  >
+                    {effortSaving ? 'שומר...' : 'שמור'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -172,19 +341,21 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
           style={{ overflow: 'visible' }}
           aria-hidden
         >
-          {/* Gray background — full 3 sides */}
-          <path d={svgPath} fill="none" stroke="#e5e7eb" strokeWidth="1.5" />
-          {/* Green progress fill */}
-          {progress > 0 && (
-            <path
-              d={svgPath}
-              fill="none"
-              stroke="#4ade80"
-              strokeWidth="1.5"
-              strokeDasharray={pathLen}
-              strokeDashoffset={pathLen - drawnLen}
-            />
-          )}
+          {borderSegs.map(seg => (
+            <g key={seg.key}>
+              <path d={seg.d} fill="none" stroke="#e5e7eb" strokeWidth="1.5" />
+              {seg.pct > 0 && (
+                <path
+                  d={seg.d}
+                  fill="none"
+                  stroke="#4ade80"
+                  strokeWidth="1.5"
+                  strokeDasharray={seg.len}
+                  strokeDashoffset={seg.len - (seg.pct / 100) * seg.len}
+                />
+              )}
+            </g>
+          ))}
         </svg>
       )}
 
@@ -214,9 +385,32 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
             `}>
               {PRIORITY_LABEL[task.priority]}
             </span>
-            {!!task.tests_passed && (
-              <CheckSquare size={11} className="text-emerald-400" />
-            )}
+            {/* AZURE-DEV-BTN */}
+            {onDevBoard && (hasAzureLink ? (
+              <a
+                href={task.us_link!}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="פתיחת טיקט"
+                aria-label="פתיחת טיקט"
+                onClick={e => e.stopPropagation()}
+                onPointerDown={e => e.stopPropagation()}
+                className="inline-flex items-center justify-center text-[#0078d4] hover:text-[#005a9e] hover:bg-blue-50 rounded p-0.5"
+              >
+                <AzureDevOpsIcon />
+              </a>
+            ) : (
+              <button
+                type="button"
+                title="פתיחת טיקט"
+                aria-label="פתיחת טיקט"
+                onClick={e => { e.stopPropagation(); createAzureUs(task.id, task.title); }}
+                onPointerDown={e => e.stopPropagation()}
+                className="inline-flex items-center justify-center text-gray-400 hover:text-[#0078d4] hover:bg-blue-50 rounded p-0.5"
+              >
+                <AzureDevOpsIcon />
+              </button>
+            ))}
             {/* flags pushed to the physical left edge */}
             {task.flag > 0 && (
               <span className="mr-auto text-xs leading-none" title={task.flag === 1 ? 'ספרינט קרוב' : 'דחיפות גבוהה'}>
@@ -229,6 +423,27 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
           <p className={`text-sm line-clamp-2 leading-snug ${isUnread ? 'font-bold text-gray-900' : 'font-medium text-gray-800'}`}>
             {task.title}
           </p>
+
+          {/* Stage icons: tests · DEV · PP · P (always shown) */}
+          <StageIcons task={task} className="mt-1.5" />
+
+          {/* US (Azure DevOps) */}
+          {(task.us_text || task.us_link) && (
+            task.us_link && /^https?:\/\//i.test(task.us_link) ? (
+              <a
+                href={task.us_link}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={e => e.stopPropagation()}
+                onPointerDown={e => e.stopPropagation()}
+                className="inline-block mt-1 text-[10px] font-medium text-blue-600 hover:underline"
+              >
+                US {task.us_text ?? ''} ↗
+              </a>
+            ) : (
+              <span className="inline-block mt-1 text-[10px] font-medium text-gray-500">US {task.us_text}</span>
+            )
+          )}
 
           {/* Team badge (master view) */}
           {showTeam && (
@@ -266,6 +481,82 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
             <div className="flex items-center gap-1 mt-2 text-[11px] text-gray-400">
               <User size={10} className="flex-shrink-0" />
               {task.assignee_name}
+            </div>
+          )}
+
+          {/* Effort inline edit button */}
+          {showEffortEdit && (
+            <div className="relative mt-1.5" ref={effortRef}>
+              <button
+                onClick={e => { e.stopPropagation(); setEffortOpen(v => !v); }}
+                title="הערכת שעות"
+                className={`flex items-center gap-1 text-[11px] rounded px-1.5 py-0.5 transition-colors ${
+                  (task.backend_effort || task.frontend_effort)
+                    ? 'text-blue-500 bg-blue-50 hover:bg-blue-100'
+                    : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100 opacity-0 group-hover:opacity-100'
+                }`}
+              >
+                <ClockIcon size={10} />
+                {(task.backend_effort || task.frontend_effort)
+                  ? `${(task.backend_effort ?? 0) + (task.frontend_effort ?? 0)}h`
+                  : 'שעות'}
+              </button>
+              {effortOpen && (
+                <div
+                  className="absolute bottom-full left-0 mb-1 bg-white border border-gray-200 rounded-xl shadow-lg p-3 z-50 min-w-[160px]"
+                  onClick={e => e.stopPropagation()}
+                >
+                  <p className="text-[11px] font-semibold text-gray-500 mb-2">הערכת שעות</p>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="grid grid-cols-[auto_4rem_4rem] gap-1.5 items-center text-[10px] text-gray-400">
+                      <span />
+                      <span className="text-center">הערכה</span>
+                      <span className="text-center">נותר</span>
+                    </div>
+                    <label className="grid grid-cols-[auto_4rem_4rem] gap-1.5 items-center text-[11px] text-gray-600">
+                      <span className="flex items-center gap-1.5"><Code2 size={10} className="text-gray-400 shrink-0" />BE</span>
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={beVal}
+                        onChange={e => changeBeEstimate(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-blue-400"
+                      />
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={beRem}
+                        onChange={e => setBeRem(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-blue-400"
+                      />
+                    </label>
+                    <label className="grid grid-cols-[auto_4rem_4rem] gap-1.5 items-center text-[11px] text-gray-600">
+                      <span className="flex items-center gap-1.5"><Layers size={10} className="text-gray-400 shrink-0" />FE</span>
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={feVal}
+                        onChange={e => changeFeEstimate(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-blue-400"
+                      />
+                      <input
+                        type="number" min="0" step="0.5"
+                        value={feRem}
+                        onChange={e => setFeRem(e.target.value)}
+                        placeholder="שעות"
+                        className="border border-gray-200 rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-blue-400"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    onClick={saveEffort}
+                    disabled={effortSaving}
+                    className="mt-2 w-full bg-blue-500 text-white text-[11px] font-medium rounded-lg py-1 hover:bg-blue-600 disabled:opacity-50 transition-colors"
+                  >
+                    {effortSaving ? 'שומר...' : 'שמור'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

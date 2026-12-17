@@ -10,6 +10,7 @@ import { Plus, RefreshCw } from 'lucide-react';
 import { useTaskModal } from '@/lib/taskModalContext';
 import { exportSprintToExcel } from '@/lib/sprintExcel';
 
+import { sprintTitle } from '@/lib/sprintLabel';
 const SPRINT_STATUSES: TaskStatus[] = ['Current Sprint', 'Next Sprint', 'Sprint After Next'];
 
 interface BoardPageProps {
@@ -45,9 +46,9 @@ function BoardPageInner({ team }: BoardPageProps) {
   const hasSprintCols = columns.some(c => SPRINT_STATUSES.includes(c));
 
   const sprintLabel = (status: TaskStatus): string => {
-    if (status === 'Current Sprint') return currentSprint?.name ?? 'ספרינט נוכחי';
-    if (status === 'Next Sprint')    return nextSprint?.name    ?? 'ספרינט הבא';
-    return afterSprint?.name ?? 'ספרינט הבא הבא';
+    if (status === 'Current Sprint') return sprintTitle(currentSprint, 'ספרינט נוכחי');
+    if (status === 'Next Sprint')    return sprintTitle(nextSprint, 'ספרינט הבא');
+    return sprintTitle(afterSprint, 'ספרינט הבא הבא');
   };
 
   const sprintObj = (status: TaskStatus): Sprint | null => {
@@ -90,7 +91,7 @@ function BoardPageInner({ team }: BoardPageProps) {
     const res = await fetch('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: team, status: defaultStatus, priority: 'Medium' }),
+      body: JSON.stringify({ title: '', draft: true, responsible_team: team, status: defaultStatus, priority: 'Medium' }),
     });
     if (!res.ok) return;
     const data = await res.json();
@@ -139,6 +140,8 @@ function BoardPageInner({ team }: BoardPageProps) {
               columnAzureExport={azureHandlers}
               includePlanned={hasSprintCols}
               onUnplanTask={hasSprintCols ? handleUnplanTask : undefined}
+              showEffortEdit={hasSprintCols}
+              onEffortSaved={hasSprintCols ? load : undefined}
             />
           </div>
         </div>

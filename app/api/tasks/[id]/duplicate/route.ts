@@ -26,6 +26,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     frontend_dev_id: original.frontend_dev_id ?? null,
     backend_effort: original.backend_effort ?? null,
     frontend_effort: original.frontend_effort ?? null,
+    backend_remaining: original.backend_remaining ?? original.backend_effort ?? null,
+    frontend_remaining: original.frontend_remaining ?? original.frontend_effort ?? null,
     tests_passed: original.tests_passed ?? 0,
     sort_order: (original.sort_order ?? 0) + 1,
     is_archived: 0,

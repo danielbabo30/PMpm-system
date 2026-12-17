@@ -24,6 +24,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   for (const field of fields) {
     updates[field] = body[field] ?? null;
   }
+  if ('name' in updates) {
+    const n = String(updates.name ?? '').trim();
+    if (!n) return NextResponse.json({ error: 'שם הספרינט לא יכול להיות ריק' }, { status: 400 });
+    updates.name = n;
+  }
   updates.updated_at = new Date().toISOString();
 
   const updated = await SprintModel.findOneAndUpdate(

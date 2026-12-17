@@ -5,7 +5,10 @@ import { ChevronDown, ChevronRight, Calendar, Package, Layers, Loader2 } from 'l
 import type { Sprint, Task } from '@/lib/types';
 import { fmtDate } from '@/lib/dateUtils';
 import { useTaskModal } from '@/lib/taskModalContext';
+import FeatureDashboard from './FeatureDashboard';
+import AddArchivedSprintModal from './AddArchivedSprintModal';
 
+import { sprintTitle, isNumericName } from '@/lib/sprintLabel';
 interface ArchivedSprint extends Sprint {
   task_count: number;
 }
@@ -97,10 +100,7 @@ function SprintRow({
               {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
             <div>
-              <span className="font-semibold text-gray-800 text-sm">{sprint.name}</span>
-              {sprint.sprint_number && (
-                <span className="text-xs text-gray-400 mr-2">#{sprint.sprint_number}</span>
-              )}
+              <span className="font-semibold text-gray-800 text-sm">{sprintTitle(sprint)}</span>
             </div>
           </div>
         </td>
@@ -217,10 +217,10 @@ function ReleaseTable({
           <tbody className="divide-y divide-gray-100">
             {rows.map((row, i) => (
               <tr key={i} className="hover:bg-gray-50 transition-colors">
-                <td className="px-5 py-3 font-medium text-gray-800">{row.sprint.name}</td>
+                <td className="px-5 py-3 font-medium text-gray-800">{sprintTitle(row.sprint)}</td>
                 <td className="px-4 py-3 text-center">
-                  {row.sprint.sprint_number
-                    ? <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${badgeBg}`}>v{row.sprint.sprint_number}</span>
+                  {isNumericName(row.sprint.name)
+                    ? <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${badgeBg}`}>v{row.sprint.name}</span>
                     : <span className="text-gray-300">—</span>}
                 </td>
                 <td className="px-4 py-3 text-center text-gray-600">{fmtDate(row.date)}</td>
@@ -260,11 +260,15 @@ export default function ArchivePage() {
   const [sprints, setSprints] = useState<ArchivedSprint[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const [addOpen, setAddOpen] = useState(false);
+
+  const loadSprints = useCallback(() => {
     fetch('/api/archive/sprints')
       .then(r => r.json())
-      .then((data: ArchivedSprint[]) => { setSprints(data); setLoading(false); });
+      .then((data: ArchivedSprint[]) => { setSprints(Array.isArray(data) ? data : []); setLoading(false); });
   }, []);
+
+  useEffect(() => { loadSprints(); }, [loadSprints]);
 
   const handleDateChange = (id: number, field: string, val: string | null) => {
     setSprints(prev => prev.map(s => s.id === id ? { ...s, [field]: val } : s));
@@ -273,10 +277,21 @@ export default function ArchivePage() {
   return (
     <div className="max-w-5xl mx-auto px-4 py-6" dir="rtl">
       {/* Page header */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-800">תיעוד ספרינטים</h1>
-        <p className="text-sm text-gray-500 mt-1">ארכיון ספרינטים שהסתיימו ומטריצת גרסאות</p>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-800">תיעוד ספרינטים</h1>
+          <p className="text-sm text-gray-500 mt-1">ארכיון ספרינטים שהסתיימו ומטריצת גרסאות</p>
+        </div>
+        <button
+          onClick={() => setAddOpen(true)}
+          className="bg-blue-500 text-white text-sm px-4 py-2 rounded-lg hover:bg-blue-600 shrink-0"
+        >
+          + הוסף ספרינט
+        </button>
       </div>
+      {addOpen && (
+        <AddArchivedSprintModal onClose={() => setAddOpen(false)} onCreated={loadSprints} />
+      )}
 
       {/* Tabs */}
       <div className="flex border-b mb-6">
@@ -339,6 +354,8 @@ export default function ArchivePage() {
           <VersionMatrix sprints={sprints} />
         )}
       </div>
+
+      <FeatureDashboard />
     </div>
   );
 }

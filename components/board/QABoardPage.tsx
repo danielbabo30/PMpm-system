@@ -35,7 +35,7 @@ export default function QABoardPage() {
     const res = await fetch('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: 'QA', status: 'Ready for QA', priority: 'Medium' }),
+      body: JSON.stringify({ title: '', draft: true, responsible_team: 'QA', status: 'Ready for QA', priority: 'Medium' }),
     });
     if (!res.ok) return;
     const data = await res.json();

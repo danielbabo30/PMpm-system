@@ -4,9 +4,22 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import type { Task, Holiday, UserVacation, Sprint } from '@/lib/types';
 import { countWorkDays, countCombinedDaysOff, fmtDate } from '@/lib/dateUtils';
 import { Settings, X, Download } from 'lucide-react';
+
+function Users({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
 import { exportSprintToExcel } from '@/lib/sprintExcel';
 import { useTaskModal } from '@/lib/taskModalContext';
 import SprintManagementModal from './SprintManagementModal';
+import { sprintTitle } from '@/lib/sprintLabel';
 
 const SPRINT_STATUSES = ['Current Sprint', 'Next Sprint', 'Sprint After Next'] as const;
 
@@ -62,12 +75,12 @@ function buildWorkload(
     const ref = { id: t.id, title: t.title };
     if (t.backend_dev_id && t.backend_dev_name) {
       const row = ensure(t.backend_dev_id, t.backend_dev_name);
-      row.beEffort += t.backend_effort ?? 0;
+      row.beEffort += t.backend_remaining ?? t.backend_effort ?? 0;
       if (!row.taskRefs.some(r => r.id === t.id)) row.taskRefs.push(ref);
     }
     if (t.frontend_dev_id && t.frontend_dev_name) {
       const row = ensure(t.frontend_dev_id, t.frontend_dev_name);
-      row.feEffort += t.frontend_effort ?? 0;
+      row.feEffort += t.frontend_remaining ?? t.frontend_effort ?? 0;
       if (!row.taskRefs.some(r => r.id === t.id)) row.taskRefs.push(ref);
     }
   }
@@ -285,7 +298,7 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
           onClick={() => exportSprintToExcel(
             tasks,
             sprintStatus,
-            activeSprint?.name ?? sprintStatus,
+            sprintTitle(activeSprint, sprintStatus),
             activeSprint,
           )}
           disabled={sprintTaskCount === 0}
@@ -297,7 +310,7 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
         </button>
       </div>
 
-      {/* Tabs — tab text switches sprint, gear icon opens config */}
+      {/* Tabs — tab text switches sprint, gear opens config, users icon opens management */}
       <div className="flex border-b">
         {(sprints.length ? sprints : SPRINT_STATUSES.map((s, i) => ({ id: i, sprint_order: i, name: s, start_date: null, code_freeze_date: null, updated_at: '' } as Sprint))).map((sprint, i) => (
           <div
@@ -307,16 +320,23 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
             }`}
           >
             <button
-              onClick={() => { setActiveTab(i); setManagingSprint(sprint); }}
+              onClick={() => setActiveTab(i)}
               className={`px-3 py-2.5 text-sm font-medium transition-colors ${
                 activeTab === i ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700'
               }`}
             >
-              {sprint.name}
+              {sprintTitle(sprint, sprint.name)}
+            </button>
+            <button
+              onClick={() => { setActiveTab(i); setManagingSprint(sprint); }}
+              title="ניהול ספרינט — התקדמות מפתחים"
+              className="p-1.5 text-gray-400 hover:text-purple-500 hover:bg-purple-50 rounded transition-colors"
+            >
+              <Users size={14} />
             </button>
             <button
               onClick={() => { setActiveTab(i); setEditingSprint(sprint); }}
-              title="הגדרות ספרינט"
+              title="הגדרות ספרינט — תאריכים"
               className="p-1.5 ml-0.5 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded transition-colors"
             >
               <Settings size={15} />
@@ -328,7 +348,7 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
       {/* No dates hint */}
       {!hasDates && (
         <div className="text-xs text-amber-600 bg-amber-50 px-5 py-2 flex items-center gap-2">
-          לחץ על שם הספרינט להגדרת תאריכים
+          לחץ על ⚙️ להגדרת תאריכים לספרינט
         </div>
       )}
 
@@ -337,7 +357,7 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
           אין מפתחים עם הערכת מאמץ בספרינט זה
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overflow-y-auto max-h-[460px]">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50 text-gray-500 text-xs font-semibold uppercase tracking-wide">
@@ -467,14 +487,23 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
         />
       )}
 
-      {managingSprint && (
-        <SprintManagementModal
-          sprint={managingSprint}
-          tasks={tasks.filter(t => t.status === SPRINT_STATUSES[sprints.findIndex(s => s.id === managingSprint.id)])}
-          onClose={() => setManagingSprint(null)}
-          onRefresh={onRefresh ?? (() => {})}
-        />
-      )}
+      {managingSprint && (() => {
+        const mgIdx = sprints.findIndex(s => s.id === managingSprint.id);
+        const mgStatus = mgIdx >= 0 ? SPRINT_STATUSES[mgIdx] : null;
+        return (
+          <SprintManagementModal
+            sprint={managingSprint}
+            tasks={tasks.filter(t =>
+              mgStatus
+                ? t.status === mgStatus ||
+                  (t.sprint_plan === mgStatus && t.responsible_team !== 'Development')
+                : false
+            )}
+            onClose={() => setManagingSprint(null)}
+            onRefresh={onRefresh ?? (() => {})}
+          />
+        );
+      })()}
     </div>
   );
 }

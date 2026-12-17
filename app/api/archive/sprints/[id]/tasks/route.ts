@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, TaskModel, formatTask } from '@/db/mongodb';
+import { connectDB, TaskModel, SprintModel, formatTask } from '@/db/mongodb';
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   await connectDB();
 
-  const sprintId = Number(params.id);
+  const sprintId = Number((await params).id);
+  const sprint = await SprintModel.findOne({ id: sprintId }, { task_ids: 1 });
   const tasks = await TaskModel.find({
-    archived_sprint_id: sprintId,
-    is_archived: 1,
+    $or: [
+      { archived_sprint_id: sprintId, is_archived: 1 },
+      { _id: { $in: sprint?.task_ids ?? [] } },
+    ],
   }).sort({ sequence: 1 });
 
   const formatted = await Promise.all(tasks.map((t) => formatTask(t)));

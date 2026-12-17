@@ -5,6 +5,7 @@ import { Plus, RefreshCw } from 'lucide-react';
 import { useTaskModal } from '@/lib/taskModalContext';
 import ManagementTaskCard from './ManagementTaskCard';
 import type { Task, TaskStatus } from '@/lib/types';
+import { TEAM_LABELS } from '@/lib/constants';
 
 const COLUMNS: { status: TaskStatus; label: string; accent: string }[] = [
   { status: 'Mgmt New',            label: 'חדש',          accent: 'border-t-indigo-400' },
@@ -15,12 +16,18 @@ const COLUMNS: { status: TaskStatus; label: string; accent: string }[] = [
 export default function ManagementBoardPage() {
   const { openTask } = useTaskModal();
   const [tasks,   setTasks]   = useState<Task[]>([]);
+  const [frozen,  setFrozen]  = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const res  = await fetch('/api/tasks?team=Management');
+    const [res, frozenRes] = await Promise.all([
+      fetch('/api/tasks?team=Management'),
+      fetch('/api/tasks?frozen=1'),
+    ]);
     const data = await res.json();
-    setTasks(Array.isArray(data) ? data : []);
+    const frozenData = await frozenRes.json();
+    setTasks(Array.isArray(data) ? data.filter((t: Task) => !t.is_frozen) : []);
+    setFrozen(Array.isArray(frozenData) ? frozenData : []);
     setLoading(false);
   }, []);
 
@@ -30,7 +37,7 @@ export default function ManagementBoardPage() {
     const res = await fetch('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: 'Management', status: status || 'Mgmt New', priority: 'Medium' }),
+      body: JSON.stringify({ title: '', draft: true, responsible_team: 'Management', status: status || 'Mgmt New', priority: 'Medium' }),
     });
     if (!res.ok) return;
     const data = await res.json();
@@ -104,6 +111,38 @@ export default function ManagementBoardPage() {
               </div>
             );
           })}
+
+          {/* Frozen tasks from all teams */}
+          <div className="flex flex-col min-w-[280px] w-72 flex-shrink-0">
+            <div className="flex items-center gap-2 px-3 py-2.5 bg-white rounded-t-xl border border-b-0 border-gray-200 border-t-2 border-t-blue-400">
+              <span className="text-sm font-semibold text-gray-700">❄ מוקפאות</span>
+              {frozen.length > 0 && (
+                <span className="text-xs bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full font-medium">
+                  {frozen.length}
+                </span>
+              )}
+            </div>
+            <div className="min-h-[80px] max-h-[50vh] overflow-y-auto flex flex-col gap-2 p-2 rounded-b-xl border border-t-0 border-gray-200 bg-white">
+              {frozen.map(task => (
+                <button
+                  key={task.id}
+                  onClick={() => openTask(task.id, load)}
+                  className="text-right rounded-lg border border-gray-100 border-l-[3px] border-l-blue-300 bg-blue-50/30 px-3 py-2 shadow-sm hover:shadow-md transition-shadow"
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-xs text-gray-400">#{task.id}</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                      {TEAM_LABELS[task.responsible_team] ?? task.responsible_team}
+                    </span>
+                  </div>
+                  <p className="text-sm text-gray-800 leading-snug">{task.title}</p>
+                </button>
+              ))}
+              {frozen.length === 0 && (
+                <div className="flex-1 flex items-center justify-center text-xs text-gray-300 py-6 select-none">ריק</div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

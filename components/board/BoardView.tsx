@@ -50,9 +50,13 @@ interface BoardViewProps {
   columnPlanTask?: Partial<Record<TaskStatus, () => void>>;
   includePlanned?: boolean;
   onUnplanTask?: (taskId: string) => void;
+  showEffortEdit?: boolean;
+  onEffortSaved?: () => void;
 }
 
-export default function BoardView({ columns, tasks, team, onRefresh, showTeam, onTransfer, columnAccentOverride, columnDownload, columnAzureExport, columnLabels, columnPlanTask, includePlanned, onUnplanTask }: BoardViewProps) {
+const SPRINT_COLS = new Set<TaskStatus>(['Current Sprint', 'Next Sprint', 'Sprint After Next']);
+
+export default function BoardView({ columns, tasks, team, onRefresh, showTeam, onTransfer, columnAccentOverride, columnDownload, columnAzureExport, columnLabels, columnPlanTask, includePlanned, onUnplanTask, showEffortEdit, onEffortSaved }: BoardViewProps) {
   const { openTask } = useTaskModal();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [error, setError] = useState('');
@@ -62,7 +66,7 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
     const res = await fetch('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'משימה חדשה', responsible_team: team, status, priority: 'Medium' }),
+      body: JSON.stringify({ title: '', draft: true, responsible_team: team, status, priority: 'Medium' }),
     });
     if (!res.ok) return;
     const data = await res.json();
@@ -79,14 +83,18 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
 
   const tasksByColumn = useCallback(
     (status: TaskStatus) => {
-      // When showing planned non-Dev tasks, only include actual Dev tasks in the regular list
-      // (non-Dev tasks may have drifted into a Dev status; they should only appear via sprint_plan)
-      const devTasks = sortTasks(
-        tasks.filter(t => t.status === status && (!includePlanned || t.responsible_team === 'Development')),
+      if (!includePlanned) {
+        return sortTasks(tasks.filter(t => t.status === status));
+      }
+      // Show all tasks by status, then append non-Dev tasks planned into this sprint
+      const byStatus = sortTasks(tasks.filter(t => t.status === status));
+      const shown = new Set(byStatus.map(t => t.id));
+      const planned = tasks.filter(t =>
+        t.sprint_plan === status &&
+        t.responsible_team !== 'Development' &&
+        !shown.has(t.id),
       );
-      if (!includePlanned) return devTasks;
-      const planned = tasks.filter(t => t.sprint_plan === status && t.responsible_team !== 'Development');
-      return [...devTasks, ...planned];
+      return [...byStatus, ...planned];
     },
     [tasks, includePlanned],
   );
@@ -210,6 +218,8 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
               onAzureExport={columnAzureExport?.[status]}
               onPlanTask={columnPlanTask?.[status]}
               onAddTask={() => createAndOpen(status)}
+              showEffortEdit={showEffortEdit && SPRINT_COLS.has(status)}
+              onEffortSaved={onEffortSaved}
               customLabel={columnLabels?.[status]}
             />
           ))}

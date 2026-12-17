@@ -24,6 +24,8 @@ export type QAStatus =
 export type MgmtStatus = 'Mgmt New' | 'Mgmt Awaiting Client' | 'Mgmt Approved';
 export type TaskStatus = SpecStatus | DesignStatus | DevStatus | QAStatus | MgmtStatus;
 
+export const FEATURES = ['מנהלן', 'שיקום', 'משפחות', 'מנהר', 'בינוי'] as const;
+
 export type UserRole = 'מנתח מערכות' | 'UI' | 'UX' | 'מפתח Be' | 'מפתח Fe' | 'Fs' | 'ראש צוות פיתוח' | 'QA';
 
 export const USER_ROLES: UserRole[] = ['מנתח מערכות', 'UI', 'UX', 'מפתח Be', 'מפתח Fe', 'Fs', 'ראש צוות פיתוח', 'QA'];
@@ -75,6 +77,17 @@ export interface Task {
   frontend_dev_name?: string | null;
   backend_effort: number | null;
   frontend_effort: number | null;
+  backend_remaining: number | null;
+  frontend_remaining: number | null;
+  features?: string[];
+  backend_progress?: number | null;
+  frontend_progress?: number | null;
+  us_text?: string | null;
+  us_link?: string | null;
+  lead_order?: number | null;
+  env_dev?: number;
+  env_preprod?: number;
+  env_prod?: number;
   dev_start_date: string | null;
   dev_end_date: string | null;
   test_start_date: string | null;
@@ -160,6 +173,8 @@ export interface CreateTaskInput {
   frontend_dev_id?: number | null;
   backend_effort?: number | null;
   frontend_effort?: number | null;
+  backend_remaining?: number | null;
+  frontend_remaining?: number | null;
   tests_passed?: boolean;
 }
 

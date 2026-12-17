@@ -281,10 +281,15 @@ export default function DescriptionEditor({ value, onChange, onBlur, placeholder
   const uploadFile = async (file: File): Promise<string | null> => {
     const fd = new FormData();
     fd.append('file', file);
-    const res = await fetch('/api/upload', { method: 'POST', body: fd });
-    if (!res.ok) return null;
-    const { url } = await res.json();
-    return url;
+    try {
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setUploadError(d.error || 'העלאת התמונה נכשלה'); return null; }
+      return d.url as string;
+    } catch {
+      setUploadError('העלאת התמונה נכשלה');
+      return null;
+    }
   };
 
   const insertImageAtCursor = (url: string) => {
@@ -320,7 +325,6 @@ export default function DescriptionEditor({ value, onChange, onBlur, placeholder
       const url = await uploadFile(file);
       setUploading(false);
       if (url) insertImageAtCursor(url);
-      else setUploadError('העלאת התמונה נכשלה');
       return;
     }
 
@@ -350,7 +354,6 @@ export default function DescriptionEditor({ value, onChange, onBlur, placeholder
     const url = await uploadFile(file);
     setUploading(false);
     if (url) insertImageAtCursor(url);
-    else setUploadError('העלאת התמונה נכשלה');
   };
 
   // ── Render ────────────────────────────────────────────────────────────────────

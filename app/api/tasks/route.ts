@@ -15,7 +15,9 @@ export async function GET(req: NextRequest) {
     const team = searchParams.get('team');
 
     let filter: Record<string, unknown> = { is_archived: 0 };
-    if (team === 'Development') {
+    if (searchParams.get('frozen') === '1') {
+      filter = { is_archived: 0, is_frozen: 1 };
+    } else if (team === 'Development') {
       // Also include non-Dev tasks that have been sprint-planned
       filter = { is_archived: 0, $or: [{ responsible_team: 'Development' }, { sprint_plan: { $ne: null } }] };
     } else if (team) {
@@ -38,7 +40,8 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
 
-    if (!body.title?.trim()) {
+    // body.draft: task created from the board's "new task" button — title is typed in the modal afterwards
+    if (!body.title?.trim() && !body.draft) {
       return NextResponse.json({ error: 'Title is required' }, { status: 400 });
     }
 
@@ -56,7 +59,7 @@ export async function POST(req: NextRequest) {
     const task = await TaskModel.create({
       _id: id,
       sequence,
-      title: body.title.trim(),
+      title: (body.title ?? '').trim(),
       description: body.description || null,
       responsible_team: team,
       status,
@@ -66,6 +69,8 @@ export async function POST(req: NextRequest) {
       frontend_dev_id: body.frontend_dev_id || null,
       backend_effort: body.backend_effort || null,
       frontend_effort: body.frontend_effort || null,
+      backend_remaining: body.backend_effort || null,
+      frontend_remaining: body.frontend_effort || null,
       tests_passed: body.tests_passed ? 1 : 0,
       sort_order: maxOrder + 1,
     });

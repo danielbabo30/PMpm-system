@@ -5,6 +5,7 @@ import {
   UserModel,
   CommentModel,
   TaskLinkModel,
+  TaskAttachmentModel,
   NotificationModel,
   formatTask,
   getNextId,
@@ -12,6 +13,7 @@ import {
   recordHistory,
 } from '@/db/mongodb';
 import { sendAssignmentEmail } from '@/lib/email';
+import { overallProgress, clampPct } from '@/lib/progress';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -27,6 +29,13 @@ const FIELD_LABELS: Record<string, string> = {
   backend_effort:  'מאמץ BE',
   frontend_effort: 'מאמץ FE',
   tests_passed:    'תרחישי בדיקות',
+  backend_progress: 'התקדמות BE',
+  frontend_progress:'התקדמות FE',
+  us_text:          'US',
+  us_link:          'קישור US',
+  env_dev:          'סביבת DEV',
+  env_preprod:      'סביבת PP',
+  env_prod:         'סביבת P',
   is_frozen:        'הקפאה',
   is_spec_locked:   'אפיון סגור',
   is_design_locked: 'עיצוב סגור',
@@ -108,7 +117,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const allowed = [
       'title', 'description', 'responsible_team', 'status', 'priority',
       'assignee_id', 'backend_dev_id', 'frontend_dev_id', 'dev_side',
-      'backend_effort', 'frontend_effort', 'tests_passed', 'progress', 'is_frozen',
+      'backend_effort', 'frontend_effort', 'backend_remaining', 'frontend_remaining',
+      'tests_passed', 'progress', 'is_frozen', 'features',
+      'backend_progress', 'frontend_progress', 'us_text', 'us_link',
+      'env_dev', 'env_preprod', 'env_prod',
       'is_spec_locked', 'is_design_locked', 'flag',
       'sort_order', 'wip_from_sprint_id', 'sprint_plan',
       'is_archived',
@@ -123,6 +135,44 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
     if (!Object.keys(updates).length) {
       return NextResponse.json({ error: 'No valid fields' }, { status: 400 });
+    }
+
+    // Link hours and progress per side: progress % ⇄ remaining hours (remaining = effort × (1 − progress))
+    {
+      const ex = existing as unknown as Record<string, unknown>;
+      for (const side of ['backend', 'frontend'] as const) {
+        const eK = `${side}_effort`, rK = `${side}_remaining`, pK = `${side}_progress`;
+        const effort = Number(eK in updates ? updates[eK] : ex[eK]);
+        if (!Number.isFinite(effort) || effort <= 0) continue;
+        const hasP = pK in updates, hasR = rK in updates, hasE = eK in updates;
+        if (hasP && !hasR) {
+          updates[rK] = Math.round(effort * (1 - clampPct(updates[pK]) / 100) * 10) / 10;
+        } else if (hasR && !hasP && updates[rK] != null) {
+          const rem = Math.max(0, Number(updates[rK]));
+          updates[pK] = clampPct((1 - rem / effort) * 100);
+        } else if (hasE && !hasR && !hasP) {
+          const curP = clampPct((ex[pK] as number | null | undefined) ?? (ex.progress as number | null | undefined) ?? 0);
+          updates[rK] = Math.round(effort * (1 - curP / 100) * 10) / 10;
+        }
+      }
+    }
+
+    // Per-side progress drives the task's overall progress (used for sorting, sprint stats)
+    if ('backend_progress' in updates || 'frontend_progress' in updates) {
+      const ex = existing as unknown as Record<string, unknown>;
+      const merged = {
+        progress:          ex.progress as number | null,
+        dev_side:          ('dev_side' in updates ? updates.dev_side : ex.dev_side) as string | null,
+        backend_dev_id:    ('backend_dev_id' in updates ? updates.backend_dev_id : ex.backend_dev_id) as number | null,
+        frontend_dev_id:   ('frontend_dev_id' in updates ? updates.frontend_dev_id : ex.frontend_dev_id) as number | null,
+        backend_progress:  ('backend_progress' in updates ? updates.backend_progress : ex.backend_progress) as number | null,
+        frontend_progress: ('frontend_progress' in updates ? updates.frontend_progress : ex.frontend_progress) as number | null,
+      };
+      if ('backend_progress' in updates)  updates.backend_progress  = clampPct(updates.backend_progress);
+      if ('frontend_progress' in updates) updates.frontend_progress = clampPct(updates.frontend_progress);
+      merged.backend_progress  = 'backend_progress' in updates  ? updates.backend_progress as number  : merged.backend_progress;
+      merged.frontend_progress = 'frontend_progress' in updates ? updates.frontend_progress as number : merged.frontend_progress;
+      if (!('progress' in body)) updates.progress = overallProgress(merged);
     }
 
     updates.updated_at = new Date().toISOString();
@@ -183,8 +233,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const historyFields = [
       'title', 'description', 'responsible_team', 'status', 'priority',
       'assignee_id', 'backend_dev_id', 'frontend_dev_id',
-      'backend_effort', 'frontend_effort', 'tests_passed', 'is_frozen',
+      'backend_effort', 'frontend_effort', 'backend_remaining', 'frontend_remaining',
+      'tests_passed', 'is_frozen',
       'is_spec_locked', 'is_design_locked', 'flag',
+      'us_text', 'us_link', 'env_dev', 'env_preprod', 'env_prod',
     ];
 
     for (const field of historyFields) {
@@ -202,6 +254,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         action = 'עדכון תיאור';
       } else if (field === 'tests_passed') {
         action = `תרחישי בדיקות: ${newRaw ? 'בוצעו ✓' : 'לא בוצעו'}`;
+      } else if (field === 'env_dev' || field === 'env_preprod' || field === 'env_prod') {
+        action = `${label}: ${newRaw ? 'הועלה ✓' : 'לא הועלה'}`;
       } else if (field === 'is_frozen') {
         action = newRaw ? 'משימה הוקפאה ❄️' : 'הקפאת משימה בוטלה';
       } else if (field === 'is_spec_locked') {
@@ -249,6 +303,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     if (result.deletedCount === 0) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
+    await TaskAttachmentModel.deleteMany({ task_id: id });
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[DELETE /api/tasks/[id]]', err);

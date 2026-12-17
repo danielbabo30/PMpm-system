@@ -1,11 +1,13 @@
 'use client';
 
 import { X, ChevronDown, ChevronUp } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Sprint, Task, Holiday } from '@/lib/types';
 import { fmtDate, countWorkDays, countDaysOffInSprint } from '@/lib/dateUtils';
 import { useTaskModal } from '@/lib/taskModalContext';
+import { sideProgress } from '@/lib/progress';
 
+import { sprintTitle } from '@/lib/sprintLabel';
 interface Props {
   sprint: Sprint;
   tasks: Task[];       // tasks already filtered to this sprint status
@@ -41,6 +43,14 @@ function buildDevGroups(tasks: Task[]): DevGroup[] {
   return Array.from(map.values()).sort((a, b) => a.devName.localeCompare(b.devName, 'he'));
 }
 
+function devProgressOf(t: Task, devId: number): number {
+  const isBe = t.backend_dev_id === devId;
+  const isFe = t.frontend_dev_id === devId;
+  if (isBe && isFe) return Math.round((sideProgress(t, 'backend') + sideProgress(t, 'frontend')) / 2);
+  if (isBe) return sideProgress(t, 'backend');
+  return sideProgress(t, 'frontend');
+}
+
 function progressColor(p: number) {
   if (p === 100) return 'bg-green-500';
   if (p >= 70)  return 'bg-blue-500';
@@ -72,9 +82,15 @@ function todayISO(): string {
 
 export default function SprintManagementModal({ sprint, tasks, onClose, onRefresh }: Props) {
   const { openTask } = useTaskModal();
-  const [localProgress, setLocalProgress] = useState<Record<string, number>>(
-    () => Object.fromEntries(tasks.map(t => [t.id, t.progress ?? 0]))
-  );
+  // Progress per (task, developer) work item; developer id 0 = unassigned task
+  const [localProgress, setLocalProgress] = useState<Record<string, number>>(() => {
+    const m: Record<string, number> = {};
+    for (const g of buildDevGroups(tasks)) {
+      for (const t of g.tasks) m[`${t.id}:${g.devId}`] = devProgressOf(t, g.devId);
+    }
+    for (const t of tasks.filter(x => !x.backend_dev_id && !x.frontend_dev_id)) m[`${t.id}:0`] = t.progress ?? 0;
+    return m;
+  });
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const [holidays,  setHolidays]  = useState<Holiday[]>([]);
 
@@ -102,18 +118,32 @@ export default function SprintManagementModal({ sprint, tasks, onClose, onRefres
   const groups = buildDevGroups(tasks);
   const unassigned = tasks.filter(t => !t.backend_dev_id && !t.frontend_dev_id);
 
-  const patchProgress = async (taskId: string, val: number) => {
-    setLocalProgress(prev => ({ ...prev, [taskId]: val }));
-    await fetch(`/api/tasks/${taskId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ progress: val }),
-    });
-    onRefresh();
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const patchProgress = (task: Task, devId: number, val: number) => {
+    const key = `${task.id}:${devId}`;
+    setLocalProgress(prev => ({ ...prev, [key]: val }));
+    clearTimeout(timers.current[key]);
+    timers.current[key] = setTimeout(async () => {
+      const body: Record<string, number> = {};
+      if (devId === 0) {
+        body.progress = val;
+      } else {
+        if (task.backend_dev_id === devId)  body.backend_progress  = val;
+        if (task.frontend_dev_id === devId) body.frontend_progress = val;
+      }
+      await fetch(`/api/tasks/${task.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      onRefresh();
+    }, 300);
   };
 
-  const sprintProgress = tasks.length
-    ? Math.round(tasks.reduce((s, t) => s + (localProgress[t.id] ?? 0), 0) / tasks.length)
+  const progressValues = Object.values(localProgress);
+  const sprintProgress = progressValues.length
+    ? Math.round(progressValues.reduce((s, v) => s + v, 0) / progressValues.length)
     : 0;
 
   return (
@@ -126,7 +156,7 @@ export default function SprintManagementModal({ sprint, tasks, onClose, onRefres
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b bg-gray-50 rounded-t-2xl flex-shrink-0">
           <div className="flex items-center gap-3">
-            <h2 className="text-lg font-bold text-gray-800">{sprint.name}</h2>
+            <h2 className="text-lg font-bold text-gray-800">{sprintTitle(sprint)}</h2>
             {/* Overall sprint progress */}
             <div className="flex items-center gap-2">
               <div className="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
@@ -184,7 +214,7 @@ export default function SprintManagementModal({ sprint, tasks, onClose, onRefres
           {groups.map(group => {
             const isOpen = !collapsed[group.devId];
             const groupAvg = group.tasks.length
-              ? Math.round(group.tasks.reduce((s, t) => s + (localProgress[t.id] ?? 0), 0) / group.tasks.length)
+              ? Math.round(group.tasks.reduce((s, t) => s + (localProgress[`${t.id}:${group.devId}`] ?? 0), 0) / group.tasks.length)
               : 0;
             return (
               <div key={group.devId} className="border border-gray-200 rounded-xl overflow-hidden">
@@ -211,11 +241,11 @@ export default function SprintManagementModal({ sprint, tasks, onClose, onRefres
                 {isOpen && (
                   <div className="divide-y divide-gray-50">
                     {group.tasks.map(task => {
-                      const p = localProgress[task.id] ?? 0;
+                      const p = localProgress[`${task.id}:${group.devId}`] ?? 0;
                       const effort = task.backend_dev_id === group.devId
-                        ? task.backend_effort
+                        ? (task.backend_remaining ?? task.backend_effort)
                         : task.frontend_dev_id === group.devId
-                          ? task.frontend_effort
+                          ? (task.frontend_remaining ?? task.frontend_effort)
                           : null;
                       return (
                         <div key={task.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-blue-50/40 transition-colors">
@@ -242,7 +272,7 @@ export default function SprintManagementModal({ sprint, tasks, onClose, onRefres
                               max={100}
                               step={5}
                               value={p}
-                              onChange={e => patchProgress(task.id, Number(e.target.value))}
+                              onChange={e => patchProgress(task, group.devId, Number(e.target.value))}
                               className="flex-1 accent-blue-500 h-1.5"
                             />
                             <span className={`text-xs font-bold w-9 text-left tabular-nums ${
@@ -268,7 +298,7 @@ export default function SprintManagementModal({ sprint, tasks, onClose, onRefres
               </div>
               <div className="divide-y divide-gray-50">
                 {unassigned.map(task => {
-                  const p = localProgress[task.id] ?? 0;
+                  const p = localProgress[`${task.id}:0`] ?? 0;
                   return (
                     <div key={task.id} className="flex items-center gap-3 px-4 py-2.5">
                       <button
@@ -285,7 +315,7 @@ export default function SprintManagementModal({ sprint, tasks, onClose, onRefres
                           max={100}
                           step={5}
                           value={p}
-                          onChange={e => patchProgress(task.id, Number(e.target.value))}
+                          onChange={e => patchProgress(task, 0, Number(e.target.value))}
                           className="flex-1 accent-blue-500 h-1.5"
                         />
                         <span className={`text-xs font-bold w-9 text-left tabular-nums ${

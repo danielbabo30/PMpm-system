@@ -23,6 +23,7 @@
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.1.0",
     "docx": "^9.6.1",
+    "exceljs": "^4.4.0",
     "lucide-react": "^1.8.0",
     "mongoose": "^9.4.1",
     "next": "15.3.9",

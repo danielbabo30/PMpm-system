@@ -6,10 +6,15 @@ import { useTaskModal } from '@/lib/taskModalContext';
 import UserPicker from './UserPicker';
 import DescriptionEditor from './DescriptionEditor';
 import ExternalLinks from './ExternalLinks';
+import Attachments from './Attachments';
 import CommentThread from './CommentThread';
 import TaskHistoryPanel from './TaskHistoryPanel';
+import { createAzureUs } from '@/lib/azureCreateUs'; // AZURE-DEV-BTN
 import { TRANSFER_RULES, STATUS_LABELS, BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, Priority, TaskStatus } from '@/lib/types';
+import { FEATURES } from '@/lib/types';
+import { sideProgress } from '@/lib/progress';
+import type { DevSide } from '@/lib/progress';
 import { Copy, Trash2, ArrowRightLeft, CheckSquare, Square, History, Sparkles, Snowflake, Lock, LockOpen, Save, X, Archive } from 'lucide-react';
 import AISpecChat from './AISpecChat';
 import ChecklistView from './ChecklistView';
@@ -21,12 +26,69 @@ interface TaskModalProps {
   onUpdate: () => void;
 }
 
+function CheckToggle({ label, title, checked, onChange, activeClass, iconClass }: {
+  label: string;
+  title?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  activeClass: string;
+  iconClass: string;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={() => onChange(!checked)}
+      className={`flex items-center gap-2 text-sm transition-colors ${checked ? activeClass : 'text-gray-500 hover:text-gray-700'}`}
+    >
+      {checked ? <CheckSquare size={18} className={iconClass} /> : <Square size={18} className="text-gray-300" />}
+      {label}
+    </button>
+  );
+}
+
+function CompleteButton({ done, onClick }: { done: boolean; onClick: () => void }) {
+  if (done) {
+    return <span className="text-xs px-2 py-2 rounded-md bg-green-50 text-green-700 font-medium whitespace-nowrap">הושלם ✓</span>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="text-xs px-2 py-2 rounded-md bg-green-100 text-green-700 hover:bg-green-200 font-medium transition-colors whitespace-nowrap"
+    >
+      הושלם
+    </button>
+  );
+}
+
+function SideProgressRow({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <div className="col-span-4 flex items-center gap-3 -mt-1">
+      <span className="text-xs text-gray-500 shrink-0 w-20">{label}</span>
+      <input
+        type="range" min={0} max={100} step={5}
+        value={value}
+        onChange={e => onChange(Number(e.target.value))}
+        className="flex-1 accent-blue-500"
+      />
+      <span className={`text-sm font-bold w-10 text-left tabular-nums ${
+        value === 100 ? 'text-green-600' : value >= 50 ? 'text-blue-600' : 'text-gray-600'
+      }`}>
+        {value}%
+      </span>
+    </div>
+  );
+}
+
 export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps) {
   const { user } = useCurrentUser();
   const { openTask } = useTaskModal();
   const [task,         setTask]        = useState<Task | null>(null);
   const [editing,      setEditing]     = useState<Partial<Task>>({});
   const [saving,       setSaving]      = useState(false);
+  const sideTimers = useRef<Partial<Record<DevSide, ReturnType<typeof setTimeout>>>>({});
+  const [sideProg, setSideProg] = useState<Partial<Record<DevSide, number>>>({});
   const [deleting,     setDeleting]    = useState(false);
   const [transferring, setTransferring]= useState<string | null>(null);
   const [error,        setError]       = useState('');
@@ -84,6 +146,77 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
 
   const merged   = { ...task, ...editing };
   const isDirty  = Object.keys(editing).length > 0;
+
+  const patchTask = (body: Record<string, unknown>) =>
+    fetch(`/api/tasks/${task.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  // Immediate-save checkbox (does not mark the form as having unsaved edits)
+  const saveFlag = (field: 'tests_passed' | 'env_dev' | 'env_preprod' | 'env_prod', val: boolean | number) => {
+    const num = typeof val === 'boolean' ? (val ? 1 : 0) : val;
+    setTask(t => (t ? { ...t, [field]: num } as Task : t));
+    patchTask({ [field]: num }).then(() => { reloadTask(); onUpdate(); });
+  };
+
+  const sideValue = (side: DevSide) => sideProg[side] ?? sideProgress(merged, side);
+
+  // Hours ⇄ progress link: remaining = effort × (1 − progress)
+  const remainingFor = (effort: number | null | undefined, pct: number) =>
+    effort && effort > 0 ? Math.round(effort * (1 - pct / 100) * 10) / 10 : null;
+
+  const changeEffort = (side: DevSide, v: number | null) => {
+    const eK = `${side}_effort`, rK = `${side}_remaining`;
+    setEditing(p => {
+      const cur = { ...merged, ...p } as Task;
+      return { ...p, [eK]: v, [rK]: remainingFor(v, sideProgress(cur, side)) };
+    });
+  };
+
+  const changeRemaining = (side: DevSide, v: number | null) => {
+    const eK = `${side}_effort` as 'backend_effort' | 'frontend_effort';
+    const rK = `${side}_remaining`, pK = `${side}_progress`;
+    setEditing(p => {
+      const effort = ({ ...merged, ...p } as Task)[eK];
+      const next: Partial<Task> = { ...p, [rK]: v };
+      if (v != null && effort && effort > 0) {
+        (next as Record<string, unknown>)[pK] = Math.max(0, Math.min(100, Math.round((1 - v / effort) * 100)));
+      }
+      return next;
+    });
+  };
+
+  const commitSide = (side: DevSide, v: number, immediate = false) => {
+    setSideProg(p => ({ ...p, [side]: v }));
+    clearTimeout(sideTimers.current[side]);
+    // drop pending unsaved edits of this side's hours/progress — the slider value wins
+    setEditing(p => {
+      const n = { ...p } as Record<string, unknown>;
+      delete n[`${side}_remaining`];
+      delete n[`${side}_progress`];
+      return n as Partial<Task>;
+    });
+    const effort = side === 'backend' ? merged.backend_effort : merged.frontend_effort;
+    const run = () => {
+      patchTask({
+        [side === 'backend' ? 'backend_progress' : 'frontend_progress']: v,
+        ...(effort && effort > 0 ? { [`${side}_remaining`]: remainingFor(effort, v) } : {}),
+      })
+        .then(() => reloadTask())
+        .then(() => {
+          onUpdate();
+          setSideProg(p => {
+            if (p[side] !== v) return p;
+            const next = { ...p };
+            delete next[side];
+            return next;
+          });
+        });
+    };
+    if (immediate) run(); else sideTimers.current[side] = setTimeout(run, 300);
+  };
 
   const handleClose = () => {
     if (isDirty) { setShowUnsavedConfirm(true); return; }
@@ -212,6 +345,8 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             <input
               className="text-xl font-bold text-gray-900 border-b border-transparent hover:border-gray-200 focus:border-blue-400 focus:outline-none w-full py-1"
               value={merged.title ?? ''}
+              placeholder="כותרת המשימה"
+              autoFocus={!task.title}
               onChange={(e) => setEditing((p) => ({ ...p, title: e.target.value }))}
             />
           </div>
@@ -281,6 +416,23 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               <CheckSquare size={15} />
               משימות
             </button>
+            {/* AZURE-DEV-BTN */}
+            {merged.us_link && /^https?:\/\//i.test(merged.us_link) ? (
+              <a href={merged.us_link} target="_blank" rel="noopener noreferrer" title="פתיחת טיקט" aria-label="פתיחת טיקט"
+                className="p-2 rounded-lg text-[#0078d4] hover:bg-blue-50">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M22 4.5v13.3l-5.3 4.2-8.2-3v3l-5.5-6.8 13.3 1.1V5.1L22 4.5zM17.3 5.4L9.5 2v2.9L2.8 7.3 2 16.7l4.4 1.5V8.9l10.9-3.5z"/>
+                </svg>
+              </a>
+            ) : (
+              <button type="button" title="פתיחת טיקט" aria-label="פתיחת טיקט"
+                onClick={() => task && createAzureUs(task.id, merged.title ?? task.title)}
+                className="p-2 rounded-lg text-gray-400 hover:text-[#0078d4] hover:bg-blue-50">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M22 4.5v13.3l-5.3 4.2-8.2-3v3l-5.5-6.8 13.3 1.1V5.1L22 4.5zM17.3 5.4L9.5 2v2.9L2.8 7.3 2 16.7l4.4 1.5V8.9l10.9-3.5z"/>
+                </svg>
+              </button>
+            )}
             <button
               onClick={() => setShowHistory(h => !h)}
               title="היסטוריית פעולות"
@@ -293,7 +445,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
                 ? <span className="block w-[18px] h-[18px] border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin" />
                 : <Copy size={18} />}
             </button>
-            {user?.is_admin === 1 && merged.status === 'Done' && !task.is_archived && (
+            {(user?.is_admin === 1 || user?.role === 'מנתח מערכות') && merged.status === 'Done' && !task.is_archived && (
               <button
                 onClick={() => setShowArchiveConfirm(true)}
                 disabled={archiving}
@@ -396,27 +548,11 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
           />
         </div>
 
-        {/* Tests checkbox + Freeze toggle */}
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => {
-              const newVal = !merged.tests_passed;
-              setEditing((p) => ({ ...p, tests_passed: newVal }));
-              fetch(`/api/tasks/${task.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tests_passed: newVal }),
-              }).then(() => { reloadTask(); onUpdate(); });
-            }}
-            className="flex items-center gap-2 text-sm text-gray-700 hover:text-green-600"
-          >
-            {merged.tests_passed
-              ? <CheckSquare size={18} className="text-green-500" />
-              : <Square size={18} className="text-gray-400" />
-            }
-            בוצעו תרחישי בדיקות
-          </button>
+        {/* Attached Word / PDF files */}
+        <Attachments taskId={task.id} />
 
+        {/* Freeze + spec/design locks */}
+        <div className="flex items-center gap-4">
           <button
             onClick={() => {
               const newVal = merged.is_frozen ? 0 : 1;
@@ -484,52 +620,70 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
           </button>
         </div>
 
-        {/* Progress */}
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-gray-500 shrink-0">התקדמות</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={merged.progress ?? 0}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              setEditing(p => ({ ...p, progress: val }));
-              fetch(`/api/tasks/${task.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ progress: val }),
-              }).then(() => { reloadTask(); onUpdate(); });
-            }}
-            className="flex-1 accent-blue-500"
+        {/* Tests + environments */}
+        <div className="flex items-center gap-4 flex-wrap">
+          <CheckToggle
+            label="בוצעו תרחישי בדיקות"
+            checked={!!merged.tests_passed}
+            onChange={v => saveFlag('tests_passed', v)}
+            activeClass="text-green-600"
+            iconClass="text-green-500"
           />
-          <span className={`text-sm font-bold w-10 text-left tabular-nums ${
-            (merged.progress ?? 0) === 100 ? 'text-green-600' :
-            (merged.progress ?? 0) >= 50  ? 'text-blue-600'  : 'text-gray-600'
-          }`}>
-            {merged.progress ?? 0}%
-          </span>
-          {(merged.progress ?? 0) < 100 && (
-            <button
-              onClick={() => {
-                setEditing(p => ({ ...p, progress: 100 }));
-                fetch(`/api/tasks/${task.id}`, {
-                  method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ progress: 100 }),
-                }).then(() => { reloadTask(); onUpdate(); });
-              }}
-              className="shrink-0 text-xs px-2 py-1 rounded-md bg-green-100 text-green-700 hover:bg-green-200 font-medium transition-colors"
-            >
-              הושלם
-            </button>
-          )}
+          <CheckToggle
+            label="DEV"
+            title="הועלה לסביבת DEV"
+            checked={!!merged.env_dev}
+            onChange={v => saveFlag('env_dev', v ? 1 : 0)}
+            activeClass="text-sky-600"
+            iconClass="text-sky-500"
+          />
+          <CheckToggle
+            label="PP"
+            title="הועלה לסביבת PREPROD"
+            checked={!!merged.env_preprod}
+            onChange={v => saveFlag('env_preprod', v ? 1 : 0)}
+            activeClass="text-amber-600"
+            iconClass="text-amber-500"
+          />
+          <CheckToggle
+            label="P"
+            title="הועלה לסביבת PROD"
+            checked={!!merged.env_prod}
+            onChange={v => saveFlag('env_prod', v ? 1 : 0)}
+            activeClass="text-emerald-700"
+            iconClass="text-emerald-600"
+          />
+        </div>
+
+        {/* Features */}
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-gray-600">פיצ׳ר</span>
+          <div className="flex flex-wrap gap-2">
+            {FEATURES.map(f => {
+              const selected = (merged.features ?? []).includes(f);
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setEditing(p => {
+                    const cur = ((p.features ?? merged.features) ?? []) as string[];
+                    return { ...p, features: cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f] };
+                  })}
+                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                    selected
+                      ? 'bg-blue-500 text-white border-blue-500'
+                      : 'bg-white text-gray-600 border-gray-200 hover:bg-blue-50'
+                  }`}
+                >
+                  {f}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Dev-specific fields */}
-        {isDevTeam && (
-          <div className="border rounded-xl p-4 flex flex-col gap-3 bg-green-50">
+        <div className="border rounded-xl p-4 flex flex-col gap-3 bg-green-50">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-green-700">שדות פיתוח</span>
               <div className="flex rounded-lg border border-green-200 overflow-hidden text-xs font-medium">
@@ -538,8 +692,8 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
                     key={val}
                     onClick={() => {
                       const updates: Partial<Task> = { dev_side: val };
-                      if (val === 'frontend') { updates.backend_dev_id = null; updates.backend_effort = null; }
-                      if (val === 'backend')  { updates.frontend_dev_id = null; updates.frontend_effort = null; }
+                      if (val === 'frontend') { updates.backend_dev_id = null; updates.backend_effort = null; updates.backend_remaining = null; }
+                      if (val === 'backend')  { updates.frontend_dev_id = null; updates.frontend_effort = null; updates.frontend_remaining = null; }
                       setEditing(p => ({ ...p, ...updates }));
                     }}
                     className={`px-3 py-1.5 transition-colors ${
@@ -554,18 +708,26 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-x-3 gap-y-3 items-end">
               {(merged.dev_side === 'both' || merged.dev_side === 'backend') && (
                 <>
                   <UserPicker label="מפתח Back-end" value={merged.backend_dev_id ?? null}
                     onChange={id => setEditing(p => ({ ...p, backend_dev_id: id }))}
                     roles={['מפתח Be', 'Fs', 'ראש צוות פיתוח']} />
                   <div className="flex flex-col gap-1">
-                    <label className="text-sm font-medium text-gray-600">מאמץ Back-end</label>
+                    <label className="text-sm font-medium text-gray-600">הערכת שעות BE</label>
                     <input type="number" className="border rounded-lg px-3 py-2 text-sm"
                       value={merged.backend_effort ?? ''}
-                      onChange={(e) => setEditing((p) => ({ ...p, backend_effort: e.target.value ? Number(e.target.value) : null }))} />
+                      onChange={(e) => changeEffort('backend', e.target.value ? Number(e.target.value) : null)} />
                   </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-600">זמן שנותר BE</label>
+                    <input type="number" className="border rounded-lg px-3 py-2 text-sm"
+                      value={merged.backend_remaining ?? ''}
+                      onChange={(e) => changeRemaining('backend', e.target.value ? Number(e.target.value) : null)} />
+                  </div>
+                  <CompleteButton done={sideValue('backend') >= 100} onClick={() => commitSide('backend', 100, true)} />
+                  <SideProgressRow label="התקדמות BE" value={sideValue('backend')} onChange={v => commitSide('backend', v)} />
                 </>
               )}
               {(merged.dev_side === 'both' || merged.dev_side === 'frontend') && (
@@ -574,12 +736,50 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
                     onChange={id => setEditing(p => ({ ...p, frontend_dev_id: id }))}
                     roles={['מפתח Fe', 'Fs', 'ראש צוות פיתוח']} />
                   <div className="flex flex-col gap-1">
-                    <label className="text-sm font-medium text-gray-600">מאמץ Front-end</label>
+                    <label className="text-sm font-medium text-gray-600">הערכת שעות FE</label>
                     <input type="number" className="border rounded-lg px-3 py-2 text-sm"
                       value={merged.frontend_effort ?? ''}
-                      onChange={(e) => setEditing((p) => ({ ...p, frontend_effort: e.target.value ? Number(e.target.value) : null }))} />
+                      onChange={(e) => changeEffort('frontend', e.target.value ? Number(e.target.value) : null)} />
                   </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-600">זמן שנותר FE</label>
+                    <input type="number" className="border rounded-lg px-3 py-2 text-sm"
+                      value={merged.frontend_remaining ?? ''}
+                      onChange={(e) => changeRemaining('frontend', e.target.value ? Number(e.target.value) : null)} />
+                  </div>
+                  <CompleteButton done={sideValue('frontend') >= 100} onClick={() => commitSide('frontend', 100, true)} />
+                  <SideProgressRow label="התקדמות FE" value={sideValue('frontend')} onChange={v => commitSide('frontend', v)} />
                 </>
+              )}
+            </div>
+
+            {/* US (Azure DevOps) */}
+            <div className="flex flex-col gap-1">
+              <label className="text-sm font-medium text-gray-600">US (Azure DevOps)</label>
+              {merged.us_link && /^https?:\/\//i.test(merged.us_link) ? (
+                <div className="flex items-center gap-3">
+                  <a href={merged.us_link} target="_blank" rel="noopener noreferrer"
+                    className="text-sm font-medium text-blue-600 hover:underline border rounded-lg px-3 py-2 bg-blue-50/50">
+                    US {merged.us_text} ↗
+                  </a>
+                  <button type="button" className="text-xs text-gray-400 hover:text-red-500"
+                    onClick={() => setEditing(p => ({ ...p, us_link: null, us_text: null }))}>
+                    הסר
+                  </button>
+                </div>
+              ) : (
+                <input type="text" dir="ltr" className="border rounded-lg px-3 py-2 text-sm"
+                  placeholder="הדבק כאן קישור ל-Azure DevOps — יוצג רק המספר"
+                  value={merged.us_text ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    if (/^https?:\/\//i.test(v)) {
+                      const m = v.match(/\/edit\/(\d+)/) ?? v.match(/(\d+)(?:[/?#]|$)/);
+                      setEditing(p => ({ ...p, us_link: v, us_text: m ? m[1] : v }));
+                    } else {
+                      setEditing(p => ({ ...p, us_text: e.target.value || null }));
+                    }
+                  }} />
               )}
             </div>
 
@@ -587,7 +787,6 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               {saving ? 'שומר...' : 'שמור שדות פיתוח'}
             </button>
           </div>
-        )}
 
         {/* Transfer buttons */}
         {applicableTransfers.length > 0 && (
@@ -649,7 +848,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
         <hr />
 
         {/* Comments */}
-        <CommentThread taskId={task.id} comments={task.comments ?? []} onRefresh={load} />
+        <CommentThread taskId={task.id} comments={task.comments ?? []} onRefresh={reloadTask} />
       </div>
       )}
       </div>

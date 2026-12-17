@@ -6,6 +6,9 @@ import TaskCard from './TaskCard';
 import { STATUS_LABELS } from '@/lib/constants';
 import type { Task, Team, TaskStatus } from '@/lib/types';
 import { Plus, Download } from 'lucide-react';
+import { createAzureUsForTasks } from '@/lib/azureCreateUs'; // AZURE-DEV-BTN
+
+const AZURE_SPRINT_COLUMNS = ['Current Sprint', 'Next Sprint', 'Sprint After Next']; // AZURE-DEV-BTN
 
 interface ColumnProps {
   status: TaskStatus;
@@ -21,9 +24,11 @@ interface ColumnProps {
   accentClass?: string;
   customLabel?: string;
   onTransfer?: (taskId: string, toTeam: Team, toStatus: TaskStatus) => void;
+  showEffortEdit?: boolean;
+  onEffortSaved?: () => void;
 }
 
-export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTask, onDownload, onAzureExport, showTeam, showPlanned, onUnplanTask, accentClass, customLabel, onTransfer }: ColumnProps) {
+export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTask, onDownload, onAzureExport, showTeam, showPlanned, onUnplanTask, accentClass, customLabel, onTransfer, showEffortEdit, onEffortSaved }: ColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
 
   return (
@@ -39,6 +44,19 @@ export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTa
           )}
         </div>
         <div className="flex items-center gap-1">
+          {/* AZURE-DEV-BTN */}
+          {AZURE_SPRINT_COLUMNS.includes(status) && tasks.length > 0 && (
+            <button
+              onClick={() => createAzureUsForTasks(tasks, customLabel ?? STATUS_LABELS[status])}
+              title="פתיחת טיקטים לכל המשימות בספרינט"
+              aria-label="פתיחת טיקטים לכל המשימות בספרינט"
+              className="p-0.5 text-[#0078d4] hover:text-[#005a9e] hover:bg-blue-50 rounded transition-colors"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M22 4.5v13.3l-5.3 4.2-8.2-3v3l-5.5-6.8 13.3 1.1V5.1L22 4.5zM17.3 5.4L9.5 2v2.9L2.8 7.3 2 16.7l4.4 1.5V8.9l10.9-3.5z"/>
+              </svg>
+            </button>
+          )}
           {onAzureExport && (
             <button
               onClick={onAzureExport}
@@ -104,6 +122,8 @@ export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTa
               showPlanned={showPlanned}
               onUnplan={onUnplanTask ? () => onUnplanTask(task.id) : undefined}
               onTransfer={onTransfer}
+              showEffortEdit={showEffortEdit}
+              onEffortSaved={onEffortSaved}
             />
           ))}
         </SortableContext>
