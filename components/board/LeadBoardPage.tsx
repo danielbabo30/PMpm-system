@@ -16,6 +16,7 @@ import type { CollisionDetection, DragEndEvent, DragStartEvent, DragOverEvent } 
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useTaskModal } from '@/lib/taskModalContext';
+import { useCurrentUser } from '@/lib/userContext';
 import { sideProgress, taskSides, overallProgress } from '@/lib/progress';
 import type { DevSide } from '@/lib/progress';
 import type { Task, Sprint, TaskStatus, User } from '@/lib/types';
@@ -232,6 +233,8 @@ function LeadColumn({
 
 // ── Page ───────────────────────────────────────────────────────────────────
 function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
+  const { user: me } = useCurrentUser();
+  const [defaultFilterDone, setDefaultFilterDone] = useState(false);
   const { openTask } = useTaskModal();
   const [tasks,   setTasks]   = useState<Task[]>([]);
   const [sprints, setSprints] = useState<Sprint[]>([]);
@@ -495,6 +498,13 @@ function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
     for (const c of [...columns.frontend, ...columns.backend]) if (c.devId !== null) m.set(c.devId, c.name);
     return Array.from(m.entries()).sort((a, b) => a[1].localeCompare(b[1], 'he'));
   }, [columns]);
+
+  // Developers screen: filter defaults to the logged-in developer; if they have no column, show everyone.
+  useEffect(() => {
+    if (mode !== 'developers' || defaultFilterDone || !me || loading) return;
+    setDefaultFilterDone(true);
+    if (devOptions.some(([id]) => id === me.id)) setDevFilter(me.id);
+  }, [mode, defaultFilterDone, me, loading, devOptions]);
 
   const shownCount = devFilter === null
     ? sprintTasks.length

@@ -43,7 +43,7 @@ export default function NavBar() {
   const navItems = user
     ? [
         ...allItems.filter(item => user.is_admin === 1 || user[item.key] === 1),
-        ...(user.is_admin === 1 || isDeveloper ? [{ href: '/developers', label: 'מפתחים', key: 'can_see_dev' as const }] : []),
+        ...(isDeveloper ? [{ href: '/developers', label: 'מפתחים', key: 'can_see_dev' as const }] : []),
       ]
     : [];
 
