@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
   recordSuccess(ip);
   const token = await createSession(user.id);
 
-  const res = NextResponse.json({ success: true, name: user.name });
+  const res = NextResponse.json({ success: true, name: user.name, role: user.role ?? null });
   res.cookies.set('pm-session', token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',

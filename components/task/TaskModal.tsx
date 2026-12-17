@@ -527,6 +527,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               ))}
             </select>
           </div>
+          {task.responsible_team !== 'Development' && (
           <UserPicker
             label="גורם מבצע"
             value={merged.assignee_id ?? null}
@@ -535,6 +536,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             autoAssign={autoAssignAssignee}
             preferRole={assigneePreferRole}
           />
+          )}
         </div>
 
         {/* Description */}
@@ -572,6 +574,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             משימה בהקפאה
           </button>
 
+          {task.responsible_team !== 'Development' && (<>
           <button
             onClick={() => {
               const newVal = merged.is_spec_locked ? 0 : 1;
@@ -617,6 +620,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             }
             עיצוב סגור
           </button>
+          </>)}
         </div>
 
         {/* Tests + environments */}

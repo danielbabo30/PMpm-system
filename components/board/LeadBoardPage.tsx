@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { useState, useEffect, useCallback, useMemo, Suspense, createContext, useContext } from 'react';
 import Link from 'next/link';
 import {
   DndContext,
@@ -22,7 +22,6 @@ import type { Task, Sprint, TaskStatus, User } from '@/lib/types';
 import PlanTaskModal from './PlanTaskModal';
 import StageIcons from './StageIcons';
 import WorkloadTable from './WorkloadTable';
-import PastSprints from './PastSprints';
 
 import { sprintTitle } from '@/lib/sprintLabel';
 const SPRINT_STATUSES: TaskStatus[] = ['Current Sprint', 'Next Sprint', 'Sprint After Next'];
@@ -50,6 +49,9 @@ interface ColumnDef {
 
 type CardSide = DevSide | 'both';
 interface ColItem { task: Task; side: CardSide }
+
+/** 'developers' = the read-only screen for developers (no workload table, closure notes on cards). */
+const ViewModeContext = createContext<'lead' | 'developers'>('lead');
 
 function sortForColumn(tasks: Task[]): Task[] {
   return [...tasks].sort((a, b) => {
@@ -98,6 +100,7 @@ function CardView({
     : side === 'backend' ? task.backend_effort : task.frontend_effort;
   const remaining = sideRemaining(task, side);
   const foreign = task.responsible_team !== 'Development';
+  const devMode = useContext(ViewModeContext) === 'developers';
 
   return (
     <div
@@ -126,6 +129,8 @@ function CardView({
         </span>
       </div>
       <p className="text-sm font-medium text-gray-800 line-clamp-2 leading-snug">{task.title}</p>
+      {devMode && !task.is_spec_locked && <p className="text-[11px] font-medium text-amber-600 mt-0.5">אפיון לא סגור</p>}
+      {devMode && !task.is_design_locked && <p className="text-[11px] font-medium text-amber-600 mt-0.5">עיצוב לא סגור</p>}
       <StageIcons task={task} className="mt-1.5" />
       <div className="mt-1.5 flex items-center gap-2">
         <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
@@ -226,16 +231,17 @@ function LeadColumn({
 }
 
 // ── Page ───────────────────────────────────────────────────────────────────
-function LeadBoardInner() {
+function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
   const { openTask } = useTaskModal();
   const [tasks,   setTasks]   = useState<Task[]>([]);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [users,   setUsers]   = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab,     setTab]     = useState(0);
+  const [tab,     setTab]     = useState('o0');
+  const [pastList, setPastList] = useState<Sprint[]>([]);
+  const [pastTasks, setPastTasks] = useState<Record<number, Task[]>>({});
   const [error,   setError]   = useState('');
   const [planning, setPlanning] = useState(false);
-  const [showPast, setShowPast] = useState(true);
   const [devFilter, setDevFilter] = useState<number | null>(null);
   const [activeDrag, setActiveDrag] = useState<{ task: Task; side: DevSide; colKey: string } | null>(null);
   const [overColKey, setOverColKey] = useState<string | null>(null);
@@ -257,22 +263,46 @@ function LeadBoardInner() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Closed sprints (oldest → newest) come before the current / next / after-next tabs.
+  useEffect(() => {
+    fetch('/api/archive/sprints').then(r => r.ok ? r.json() : []).then((d: Sprint[]) => {
+      setPastList(Array.isArray(d) ? d.slice(0, 3).reverse() : []);
+    }).catch(() => {});
+  }, []);
+
   const tabs = useMemo(
-    () => [0, 1, 2].map(order => ({
-      order,
-      status: SPRINT_STATUSES[order],
-      sprint: sprints.find(s => s.sprint_order === order) ?? null,
-    })),
-    [sprints],
+    () => [
+      ...pastList.map(sp => ({ key: `p${sp.id}`, past: true, order: -1, status: null as TaskStatus | null, sprint: sp as Sprint | null })),
+      ...[0, 1, 2].map(order => ({
+        key: `o${order}`,
+        past: false,
+        order,
+        status: SPRINT_STATUSES[order] as TaskStatus | null,
+        sprint: (sprints.find(s => s.sprint_order === order) ?? null) as Sprint | null,
+      })),
+    ],
+    [sprints, pastList],
   );
-  const current = tabs[tab];
+  const current = tabs.find(t => t.key === tab) ?? tabs[tabs.length - 3];
+  const devMode = mode === 'developers';
+  const readOnly = current.past || devMode;
+
+  useEffect(() => {
+    const sp = current.past ? current.sprint : null;
+    if (!sp || pastTasks[sp.id]) return;
+    fetch(`/api/archive/sprints/${sp.id}/tasks`).then(r => r.ok ? r.json() : []).then((d: Task[]) => {
+      setPastTasks(prev => ({ ...prev, [sp.id]: (Array.isArray(d) ? d : []).filter(t => t.responsible_team === 'Development') }));
+    });
+  }, [current.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sprintTasks = useMemo(
-    () => tasks.filter(t =>
-      t.status === current.status ||
-      (t.sprint_plan === current.status && t.responsible_team !== 'Development'),
-    ),
-    [tasks, current.status],
+    () => current.past
+      ? (current.sprint ? pastTasks[current.sprint.id] ?? [] : [])
+      : tasks.filter(t =>
+          t.status === current.status ||
+          (t.sprint_plan === current.status && t.responsible_team !== 'Development'),
+        ),
+    [tasks, current.status, current.past, current.sprint, pastTasks],
   );
 
   const userName = useCallback(
@@ -367,6 +397,7 @@ function LeadBoardInner() {
   const allCols = useMemo(() => [...columns.frontend, ...columns.backend], [columns]);
 
   const onDragStart = (e: DragStartEvent) => {
+    if (readOnly) return;
     setError('');
     const d = e.active.data.current as { task: Task; side: DevSide; colKey: string } | undefined;
     setActiveDrag(d ? { task: d.task, side: d.side, colKey: d.colKey } : null);
@@ -392,6 +423,7 @@ function LeadBoardInner() {
   };
 
   const onDragEnd = async (e: DragEndEvent) => {
+    if (readOnly) { setActiveDrag(null); setOverColKey(null); return; }
     const drag = e.active.data.current as { task: Task; side: DevSide; colKey: string } | undefined;
     setActiveDrag(null);
     setOverColKey(null);
@@ -454,7 +486,7 @@ function LeadBoardInner() {
   };
 
   const tabLabel = (t: typeof tabs[number]) =>
-    sprintTitle(t.sprint, ['ספרינט נוכחי', 'ספרינט הבא', 'ספרינט הבא הבא'][t.order]);
+    sprintTitle(t.sprint, t.past ? '' : ['ספרינט נוכחי', 'ספרינט הבא', 'ספרינט הבא הבא'][t.order]);
 
   // Columns with no tasks are hidden; while dragging, all columns are shown so a task can be
   // dropped on any developer.
@@ -498,15 +530,16 @@ function LeadBoardInner() {
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden" dir="rtl">
+    <ViewModeContext.Provider value={mode}>
+    <div className={`flex flex-col h-full overflow-hidden ${devMode ? '[&_[data-testid^=lead-card]]:!cursor-pointer' : ''}`} dir="rtl">
       <div className="flex items-center justify-between px-6 py-4 border-b bg-white flex-shrink-0">
         <div className="flex items-center gap-2 flex-1 justify-start">
-          <Link
+          {!devMode && <Link
             href="/dev"
             className="text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-lg transition-colors"
           >
             מבט על
-          </Link>
+          </Link>}
           <select
             value={devFilter ?? ''}
             onChange={e => setDevFilter(e.target.value ? Number(e.target.value) : null)}
@@ -516,36 +549,34 @@ function LeadBoardInner() {
             <option value="">כל המפתחים</option>
             {devOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-          <button
-            onClick={() => setShowPast(v => !v)}
-            className="text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 border border-gray-200 px-3 py-2 rounded-lg transition-colors"
-          >
-            {showPast ? 'הסתר ספרינטים קודמים' : 'הצג ספרינטים קודמים'}
-          </button>
         </div>
         <div className="text-center px-4 max-w-md flex-shrink">
-          <h1 className="text-xl font-bold text-gray-800">תצוגת מפתחים</h1>
+          <h1 className="text-xl font-bold text-gray-800">{devMode ? 'מפתחים' : 'תצוגת מפתחים'}</h1>
         </div>
         <div className="flex-1 flex justify-end">
-          <button
+          {!readOnly && <button
             onClick={() => setPlanning(true)}
             className="text-sm font-medium text-purple-600 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-3 py-2 rounded-lg transition-colors"
           >
             + משימה מבקלוג
-          </button>
+          </button>}
         </div>
       </div>
 
       <div className="flex border-b bg-white flex-shrink-0 px-4">
         {tabs.map((t, i) => (
           <button
-            key={t.order}
-            onClick={() => setTab(i)}
+            key={t.key}
+            onClick={() => setTab(t.key)}
             data-testid={`lead-tab-${i}`}
             className={`px-5 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === i ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+              current.key === t.key
+                ? (t.past ? 'border-gray-500 text-gray-700' : t.order === 0 ? 'border-emerald-500 text-emerald-700' : 'border-blue-500 text-blue-600')
+                : (t.past ? 'border-transparent text-gray-400 hover:text-gray-600' : t.order === 0 ? 'border-transparent text-emerald-600 hover:text-emerald-700' : 'border-transparent text-gray-500 hover:text-gray-700')
             }`}
           >
+            {t.past && <span className="block text-[10px] leading-none text-gray-400 mb-0.5">סגור</span>}
+            {t.order === 0 && <span className="block text-[10px] leading-none text-emerald-600 font-semibold mb-0.5">נוכחי</span>}
             {tabLabel(t)}
           </button>
         ))}
@@ -570,14 +601,6 @@ function LeadBoardInner() {
             {/* own horizontal scroller so the scrollbar sits right under the columns */}
             <div className="overflow-x-auto pb-3" data-testid="lead-columns-scroll">
               <div className="flex gap-8 items-start w-max">
-                {showPast && (
-                  <section className="flex flex-col gap-2 flex-shrink-0">
-                    <h2 className="text-xs font-bold text-gray-500 tracking-wide px-1">ספרינטים קודמים</h2>
-                    <div className="flex gap-3 items-start">
-                      <PastSprints show />
-                    </div>
-                  </section>
-                )}
                 {renderGroup('Front-end', columns.frontend)}
                 {renderGroup('Back-end', columns.backend)}
               </div>
@@ -585,9 +608,11 @@ function LeadBoardInner() {
             {devFilter !== null && shownCount === 0 && (
               <div className="text-sm text-gray-400 py-10 text-center">אין למפתח זה משימות בספרינט הזה</div>
             )}
-            <div className="mt-6 -mx-4">
-              <WorkloadTable tasks={tasks} onRefresh={load} sprints={sprints} />
-            </div>
+            {!readOnly && (
+              <div className="mt-6 -mx-4">
+                <WorkloadTable tasks={tasks} onRefresh={load} sprints={sprints} />
+              </div>
+            )}
           </div>
           <DragOverlay>
             {activeDrag && <CardView task={activeDrag.task} side={activeDrag.side} overlay />}
@@ -597,20 +622,21 @@ function LeadBoardInner() {
 
       {planning && (
         <PlanTaskModal
-          sprintStatus={current.status}
+          sprintStatus={current.status as TaskStatus}
           sprintLabel={tabLabel(current)}
           onClose={() => setPlanning(false)}
           onPlanned={load}
         />
       )}
     </div>
+    </ViewModeContext.Provider>
   );
 }
 
-export default function LeadBoardPage() {
+export default function LeadBoardPage({ mode = 'lead' }: { mode?: 'lead' | 'developers' }) {
   return (
     <Suspense fallback={null}>
-      <LeadBoardInner />
+      <LeadBoardInner mode={mode} />
     </Suspense>
   );
 }

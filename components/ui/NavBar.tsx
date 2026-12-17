@@ -39,8 +39,12 @@ export default function NavBar() {
     { href: '/holidays',   label: 'חופשות'   },
   ];
 
+  const isDeveloper = !!user?.role && ['מפתח Be', 'מפתח Fe', 'Fs'].includes(user.role);
   const navItems = user
-    ? allItems.filter(item => user.is_admin === 1 || user[item.key] === 1)
+    ? [
+        ...allItems.filter(item => user.is_admin === 1 || user[item.key] === 1),
+        ...(user.is_admin === 1 || isDeveloper ? [{ href: '/developers', label: 'מפתחים', key: 'can_see_dev' as const }] : []),
+      ]
     : [];
 
   return (
@@ -55,7 +59,7 @@ export default function NavBar() {
               key={href}
               href={href}
               className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                pathname === href || pathname.startsWith(href + '/') || (href === '/dev/lead' && pathname.startsWith('/dev'))
+                pathname === href || pathname.startsWith(href + '/') || (href === '/dev/lead' && pathname === '/dev')
                   ? 'text-blue-600 bg-blue-50'
                   : 'text-gray-600 hover:text-blue-600 hover:bg-blue-50'
               }`}

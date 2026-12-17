@@ -23,7 +23,8 @@ export default function LoginPage() {
       setError(d.error || 'שגיאה בהתחברות');
       return;
     }
-    window.location.href = '/master';
+    const d = await res.json().catch(() => ({}));
+    window.location.href = ['מפתח Be', 'מפתח Fe', 'Fs'].includes(d.role) ? '/developers' : '/master';
   };
 
   return (

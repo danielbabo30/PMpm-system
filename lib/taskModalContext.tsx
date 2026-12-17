@@ -6,6 +6,7 @@ import {
 } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import TaskModal from '@/components/task/TaskModal';
+import DeveloperTaskModal from '@/components/task/DeveloperTaskModal';
 
 // ── Public API ────────────────────────────────────────────────────────────────
 interface TaskModalContextValue {
@@ -67,7 +68,10 @@ function TaskModalProviderInner({ children }: { children: React.ReactNode }) {
   return (
     <TaskModalContext.Provider value={{ openTask }}>
       {children}
-      {openId && (
+      {openId && pathname.startsWith('/developers') && (
+        <DeveloperTaskModal taskId={openId} onClose={closeTask} />
+      )}
+      {openId && !pathname.startsWith('/developers') && (
         <TaskModal
           taskId={openId}
           onClose={closeTask}
