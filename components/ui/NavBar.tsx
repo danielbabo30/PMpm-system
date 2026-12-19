@@ -9,6 +9,7 @@ import { LogOut, ShieldCheck, Bell, Archive, FileText, FileSpreadsheet } from 'l
 import ClientReportModal from '@/components/board/ClientReportModal';
 import ImportExportModal from '@/components/board/ImportExportModal';
 import GlobalSearch from '@/components/ui/GlobalSearch';
+import PushToggle from '@/lib/push/PushToggle'; // PUSH-NOTIF
 
 export default function NavBar() {
   const { user, loading } = useCurrentUser();
@@ -138,6 +139,8 @@ export default function NavBar() {
             </>
           )}
 
+          {/* PUSH-NOTIF: התראות מערכת במחשב */}
+          <PushToggle />
 
           {/* Bell */}
           <button
