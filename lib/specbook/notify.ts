@@ -18,7 +18,7 @@ export async function resolveMentions(ids: unknown): Promise<{ id: number; name:
 export async function notifyMentions(opts: { mentions: { id: number; name: string }[]; actor: { id: number; name: string }; slug: string; title: string; qid: string; kind: 'question' | 'reply' }) {
   const name = process.env.SPECBOOK_DB_NAME;
   const isolated = !!name && name !== 'pmdb' && process.env.SPECBOOK_NOTIFY_ALL !== '1';
-  const targets = opts.mentions.filter(m => (isolated ? m.id === opts.actor.id : m.id !== opts.actor.id));
+  const targets = opts.mentions.filter(m => (isolated ? m.id === opts.actor.id : (m.id !== opts.actor.id || process.env.NOTIFY_SELF === '1')));
   for (const m of targets) {
     const id = await getNextId('notifications');
     await NotificationModel.create({
