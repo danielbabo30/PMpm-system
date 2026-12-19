@@ -40,6 +40,7 @@ const UserSchema = new Schema({
   can_see_dev:    { type: Number, default: 1 },
   can_see_qa:     { type: Number, default: 1 },
   daily_hours:    Number,
+  teams_notify:   { type: Boolean, default: false }, // TEAMS-NOTIF: התראות גם ל-Teams (ברירת מחדל: כבוי)
   created_at:     { type: String, default: () => new Date().toISOString() },
 });
 export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
