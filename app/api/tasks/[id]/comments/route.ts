@@ -96,7 +96,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           id: notifId,
           user_id: mentioned.id,
           type: 'mention',
-          message: `${authorName} תייג אותך בתגובה על משימה #${params.id}`,
+          message: `${authorName} תייג אותך במשימה #${params.id}`,
           link,
         });
 
