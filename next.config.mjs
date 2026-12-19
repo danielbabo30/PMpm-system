@@ -2,6 +2,13 @@
 const nextConfig = {
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: true },
+  // ספר אפיון: כתובות ה-AI הציבוריות ממופות לנתיבים הפנימיים (נתיבים קיימים כמו /api/ai/spec/export נשארים כפי שהם)
+  async rewrites() {
+    return [
+      { source: '/api/ai/index', destination: '/api/specbook/ai/index' },
+      { source: '/api/ai/spec/:slug', destination: '/api/specbook/ai/spec/:slug' },
+    ];
+  },
   // Allow Microsoft Teams to embed the app in an iFrame
   async headers() {
     return [
