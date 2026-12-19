@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const PUBLIC_PATHS = ['/login', '/api/auth/login'];
+const PUBLIC_PATHS = ['/login', '/api/auth/login', '/teams-config'];
 
 // ספר אפיון: נתיבים שמאמתים בעצמם (Webhook secret / AI token) ולכן לא דורשים עוגיית session
 const SPECBOOK_SELF_AUTH = [/^\/sw\.js$/ /* PUSH-NOTIF: ה-Service Worker חייב להיות נגיש בלי התחברות */, /^\/api\/webhooks\/azure-devops$/, /^\/api\/ai\/index$/, /^\/api\/ai\/spec\/(?!export$)[^/]+$/];
