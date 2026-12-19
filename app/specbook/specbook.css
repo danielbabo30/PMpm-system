@@ -1,0 +1,54 @@
+/* עיצוב תצוגת מסמך Word (HTML שהומר מ-docx) — RTL, טבלאות, כותרות */
+.spec-doc { direction: rtl; text-align: right; line-height: 1.75; color: #1f2937; font-size: 15px; overflow-wrap: anywhere; }
+.spec-doc h1 { font-size: 1.75rem; font-weight: 700; margin: 1.2em 0 .5em; }
+.spec-doc h2 { font-size: 1.4rem; font-weight: 700; margin: 1.2em 0 .5em; padding-bottom: .2em; border-bottom: 1px solid #e5e7eb; }
+.spec-doc h3 { font-size: 1.15rem; font-weight: 600; margin: 1em 0 .4em; }
+.spec-doc h4, .spec-doc h5, .spec-doc h6 { font-weight: 600; margin: .8em 0 .3em; }
+.spec-doc p { margin: .6em 0; }
+.spec-doc ul { list-style: disc; padding-inline-start: 1.6em; margin: .6em 0; }
+.spec-doc ol { list-style: decimal; padding-inline-start: 1.6em; margin: .6em 0; }
+.spec-doc table { border-collapse: collapse; width: 100%; margin: 1em 0; display: block; overflow-x: auto; }
+.spec-doc th, .spec-doc td { border: 1px solid #d1d5db; padding: .45em .7em; vertical-align: top; text-align: right; }
+.spec-doc th, .spec-doc tr:first-child td { background: #f3f4f6; font-weight: 600; }
+.spec-doc img { max-width: 100%; height: auto; margin: .6em 0; border-radius: 4px; }
+.spec-doc a { color: #2563eb; text-decoration: underline; }
+.spec-doc a.spec-ref { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 0 .4em; text-decoration: none; font-family: ui-monospace, monospace; font-size: .85em; direction: ltr; unicode-bidi: isolate; }
+.spec-doc .spec-ref-broken { background: #fef2f2; border: 1px dashed #fca5a5; color: #b91c1c; border-radius: 6px; padding: 0 .4em; font-family: ui-monospace, monospace; font-size: .85em; direction: ltr; unicode-bidi: isolate; }
+
+/* עורך התוכן */
+.spec-editor { min-height: 400px; }
+.spec-editor table { display: table; table-layout: fixed; }
+.spec-editor .selectedCell { background: #dbeafe; }
+.spec-editor th { background: #f3f4f6; }
+
+/* קפיצה לסעיף: ריווח מתחת לסרגל העליון + הבהוב */
+.spec-doc h1, .spec-doc h2, .spec-doc h3, .spec-doc h4, .spec-doc h5, .spec-doc h6 { scroll-margin-top: 80px; }
+@keyframes spec-flash { 0%, 60% { background: #fde68a; } 100% { background: transparent; } }
+.spec-doc .spec-flash { animation: spec-flash 2.4s ease-out; border-radius: 4px; }
+
+/* קישור פנימי עם טקסט חופשי (לא slug) */
+.spec-doc a.spec-ref.spec-ref-text { direction: rtl; font-family: inherit; font-size: inherit; text-decoration: underline; background: #eff6ff; }
+
+/* אפיון מוטמע (תצוגה בלבד) */
+.spec-doc .spec-embed { border: 1px solid #bfdbfe; border-right: 4px solid #3b82f6; background: #f8fbff; border-radius: 8px; margin: 1em 0; }
+.spec-doc .spec-embed-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; color: #1e40af; background: #eff6ff; padding: 6px 12px; border-radius: 8px 8px 0 0; }
+.spec-doc .spec-embed-head a { text-decoration: none; font-weight: 600; }
+.spec-doc .spec-embed-head i { color: #6b7280; font-style: normal; }
+.spec-doc .spec-embed-body { padding: 4px 16px 12px; }
+.spec-doc .spec-embed-missing { padding: 10px 14px; color: #b91c1c; background: #fef2f2; border-color: #fca5a5; }
+.spec-editor .spec-embed-placeholder { border: 1px dashed #60a5fa; background: #eff6ff; color: #1e40af; border-radius: 8px; padding: 10px 14px; margin: 1em 0; font-size: 13px; user-select: none; }
+.spec-editor .ProseMirror-selectednode.spec-embed-placeholder, .spec-editor .spec-embed-placeholder.ProseMirror-selectednode { outline: 2px solid #2563eb; }
+
+/* ספירה מרובת רמות (1 / 1.1 / 1.1.1) */
+.spec-doc ol.outline, .spec-doc ol.outline ol { list-style: none; counter-reset: item; padding-inline-start: 1.6em; }
+.spec-doc ol.outline li { counter-increment: item; position: relative; }
+.spec-doc ol.outline li::before { content: counters(item, ".") "."; position: absolute; right: -1.9em; width: 1.7em; text-align: left; color: #374151; font-weight: 600; direction: ltr; unicode-bidi: isolate; }
+.spec-doc ol.outline li > p { margin: .2em 0; }
+.spec-doc mark { border-radius: 3px; padding: 0 2px; }
+
+/* בלי מסגרות פוקוס/בחירה מסביב לרשימות ולתוכן בעורך */
+.spec-editor, .spec-editor *:focus, .spec-editor .ProseMirror-selectednode:not(.spec-embed-placeholder) { outline: none; }
+
+/* עוגן שאלה בטקסט (בסגנון הערה ב-Word) */
+.spec-doc .q-anchor { background: #fef3c7; border-bottom: 2px solid #f59e0b; cursor: pointer; border-radius: 2px; }
+.spec-doc .q-anchor:hover { background: #fde68a; }

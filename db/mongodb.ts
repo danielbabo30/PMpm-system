@@ -235,6 +235,15 @@ const NotificationSchema = new Schema({
   is_read:    { type: Number, default: 0 },
   created_at: { type: String, default: () => new Date().toISOString() },
 });
+// PUSH-NOTIF (התחלה) — כל התראה חדשה במערכת נשלחת גם כ-Web Push. להסרה: מחקו את הבלוק עד "PUSH-NOTIF (סוף)"
+NotificationSchema.post('save', async function (doc) {
+  try {
+    const { pushForNotification } = await import('@/lib/push/send');
+    await pushForNotification(doc as unknown as { user_id?: number; message?: string; link?: string | null; id?: number });
+  } catch { /* התראת דחיפה לעולם לא תשבור יצירת התראה */ }
+});
+// PUSH-NOTIF (סוף)
+
 export const NotificationModel = mongoose.models.Notification || mongoose.model('Notification', NotificationSchema);
 
 // ── Auth helpers ──────────────────────────────────────────────────────────

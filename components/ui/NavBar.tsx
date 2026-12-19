@@ -9,6 +9,7 @@ import { LogOut, ShieldCheck, Bell, Archive, FileText, FileSpreadsheet } from 'l
 import ClientReportModal from '@/components/board/ClientReportModal';
 import ImportExportModal from '@/components/board/ImportExportModal';
 import GlobalSearch from '@/components/ui/GlobalSearch';
+import PushToggle from '@/lib/push/PushToggle'; // PUSH-NOTIF
 
 export default function NavBar() {
   const { user, loading } = useCurrentUser();
@@ -31,6 +32,7 @@ export default function NavBar() {
     { href: '/spec',     label: 'איפיון',      key: 'can_see_spec'   },
     { href: '/dev/lead', label: 'פיתוח',       key: 'can_see_dev'    },
     { href: '/qa',       label: 'בדיקות',      key: 'can_see_qa'     },
+    { href: '/specbook', label: 'ספר אפיון',   key: 'can_see_spec'   }, // SPECBOOK — ענף specs בלבד
   ] as const;
 
   const adminItems = [
@@ -136,6 +138,9 @@ export default function NavBar() {
               <div className="w-px h-5 bg-gray-200 mx-1" />
             </>
           )}
+
+          {/* PUSH-NOTIF: התראות מערכת במחשב */}
+          <PushToggle />
 
           {/* Bell */}
           <button
