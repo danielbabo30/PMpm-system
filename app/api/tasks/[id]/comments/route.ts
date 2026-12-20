@@ -88,7 +88,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
       for (const mention of mentions) {
         const mentioned = await UserModel.findOne({ name: mention });
-        if (!mentioned || mentioned.id === authorId) continue;
+        if (!mentioned || (mentioned.id === authorId && process.env.NOTIFY_SELF !== '1')) continue; // NOTIFY_SELF=1: מאפשר התראה גם על תיוג עצמי (לבדיקות)
 
         // In-app notification
         const notifId = await getNextId('notifications');
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           id: notifId,
           user_id: mentioned.id,
           type: 'mention',
-          message: `${authorName} תייג אותך בתגובה על משימה #${params.id}`,
+          message: `${authorName} תייג אותך במשימה #${params.id}`,
           link,
         });
 

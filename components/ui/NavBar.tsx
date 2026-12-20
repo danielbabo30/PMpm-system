@@ -10,6 +10,7 @@ import ClientReportModal from '@/components/board/ClientReportModal';
 import ImportExportModal from '@/components/board/ImportExportModal';
 import GlobalSearch from '@/components/ui/GlobalSearch';
 import PushToggle from '@/lib/push/PushToggle'; // PUSH-NOTIF
+import { canUseSpecbook } from '@/lib/specbook/access'; // SPECBOOK
 
 export default function NavBar() {
   const { user, loading } = useCurrentUser();
@@ -44,7 +45,7 @@ export default function NavBar() {
   const isDeveloper = !!user?.role && ['מפתח Be', 'מפתח Fe', 'Fs'].includes(user.role);
   const navItems = user
     ? [
-        ...allItems.filter(item => user.is_admin === 1 || user[item.key] === 1),
+        ...allItems.filter(item => item.href === '/specbook' ? canUseSpecbook(user) : (user.is_admin === 1 || user[item.key] === 1)),
         ...(isDeveloper ? [{ href: '/developers', label: 'מפתחים', key: 'can_see_dev' as const }] : []),
       ]
     : [];

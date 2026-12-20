@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { X, Bell, Trash2, CheckCheck, Check } from 'lucide-react';
 import { useNotifications } from '@/lib/notificationsContext';
@@ -28,6 +29,20 @@ function NotifIcon({ type }: { type: string }) {
 export default function NotificationsSidebar() {
   const { open, toggle, notifications, refresh } = useNotifications();
   const router = useRouter();
+
+  // TEAMS-NOTIF: מתג "שלח לי גם ל-Teams" (ברירת מחדל כבוי; מוצג רק אם השרת מחובר ל-Teams)
+  const [teams, setTeams] = useState<{ available: boolean; enabled: boolean } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    fetch('/api/me/teams-notify').then(r => r.ok ? r.json() : null).then(setTeams).catch(() => setTeams(null));
+  }, [open]);
+  const toggleTeams = async () => {
+    if (!teams) return;
+    const enabled = !teams.enabled;
+    setTeams({ ...teams, enabled });
+    const res = await fetch('/api/me/teams-notify', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) }).catch(() => null);
+    if (!res?.ok) setTeams({ ...teams, enabled: !enabled });
+  };
 
   const markRead = async (id: number) => {
     await fetch(`/api/notifications/${id}`, { method: 'PATCH' });
@@ -76,6 +91,22 @@ export default function NotificationsSidebar() {
             <X size={16} />
           </button>
         </div>
+
+        {/* TEAMS-NOTIF */}
+        {teams?.available && (
+          <label className="flex items-center justify-between gap-3 px-4 py-2 border-b bg-white cursor-pointer select-none">
+            <span className="text-xs text-gray-600">שלח לי גם התראות ל-Teams</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={teams.enabled}
+              onClick={toggleTeams}
+              className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${teams.enabled ? 'bg-blue-500' : 'bg-gray-300'}`}
+            >
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${teams.enabled ? '-translate-x-4' : '-translate-x-0.5'}`} />
+            </button>
+          </label>
+        )}
 
         {/* Actions */}
         {notifications.length > 0 && (

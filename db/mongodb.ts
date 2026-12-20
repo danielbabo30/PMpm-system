@@ -40,6 +40,7 @@ const UserSchema = new Schema({
   can_see_dev:    { type: Number, default: 1 },
   can_see_qa:     { type: Number, default: 1 },
   daily_hours:    Number,
+  teams_notify:   { type: Boolean, default: false }, // TEAMS-NOTIF: התראות גם ל-Teams (ברירת מחדל: כבוי)
   created_at:     { type: String, default: () => new Date().toISOString() },
 });
 export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
@@ -243,6 +244,14 @@ NotificationSchema.post('save', async function (doc) {
   } catch { /* התראת דחיפה לעולם לא תשבור יצירת התראה */ }
 });
 // PUSH-NOTIF (סוף)
+// TEAMS-NOTIF (התחלה) — כל התראה חדשה נשלחת גם ל-Teams האישי של המשתמש. להסרה: מחקו את הבלוק עד "TEAMS-NOTIF (סוף)"
+NotificationSchema.post('save', async function (doc) {
+  try {
+    const { teamsForNotification } = await import('@/lib/teams/notify');
+    await teamsForNotification(doc as unknown as { user_id?: number; message?: string; link?: string | null });
+  } catch { /* התראת Teams לעולם לא תשבור יצירת התראה */ }
+});
+// TEAMS-NOTIF (סוף)
 
 export const NotificationModel = mongoose.models.Notification || mongoose.model('Notification', NotificationSchema);
 
