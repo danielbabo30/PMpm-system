@@ -17,6 +17,7 @@ export default function SpecbookIndex() {
   const [uploadErr, setUploadErr] = useState('');
   const [assign, setAssign] = useState<string | null>(null); const [showTracks, setShowTracks] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [newOpen, setNewOpen] = useState(false); const [newTitle, setNewTitle] = useState(''); const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     const p = new URLSearchParams();
@@ -45,6 +46,17 @@ export default function SpecbookIndex() {
     await load(); setAssign(d.slug); // נפתחת מגירת השיוך
   };
 
+  // מסמך חדש: כתיבה ישירות באתר (בלי Word) — עוברים ישר לעורך
+  const createDoc = async () => {
+    if (!newTitle.trim()) return;
+    setCreating(true); setUploadErr('');
+    const r = await fetch('/api/specbook/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: newTitle }) });
+    const d = await r.json().catch(() => ({}));
+    setCreating(false);
+    if (!r.ok) return setUploadErr(d.error ?? 'שגיאה ביצירת המסמך');
+    location.href = `/specbook/${d.slug}?edit=1`;
+  };
+
   const flagged = all.filter(e => e.needsSpecReview);
   // הטאבים הם האפיקים (מהרשימה המנוהלת) + "ללא אפיק" אם יש כאלה
   const hasNoTrack = all.some(e => !e.track);
@@ -67,16 +79,25 @@ export default function SpecbookIndex() {
           <p className="text-sm text-gray-500">מקרא ואינדקס המערכת — {all.length} ישויות</p>
         </div>
         <button className={btnGhost} onClick={() => setShowTracks(true)}>ניהול אפיקים</button>
+        <button className={btnGhost} onClick={() => setNewOpen(o => !o)}>✎ מסמך חדש</button>
         <button className={btnPrimary} onClick={() => fileRef.current?.click()} disabled={uploading}>{uploading ? 'מעלה ומעבד…' : '+ העלאת אפיון (Word)'}</button>
         <input ref={fileRef} type="file" accept=".docx" hidden onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
+
+      {newOpen && (
+        <div className="flex items-center gap-2 bg-white border rounded-xl p-3">
+          <input className={inputCls} placeholder="שם המסמך החדש…" value={newTitle} autoFocus onChange={e => setNewTitle(e.target.value)} onKeyDown={e => e.key === 'Enter' && createDoc()} />
+          <button className={btnPrimary} disabled={creating || !newTitle.trim()} onClick={createDoc}>{creating ? 'יוצר…' : 'צור ופתח לעריכה'}</button>
+          <button className={btnGhost} onClick={() => setNewOpen(false)}>ביטול</button>
+        </div>
+      )}
 
       {/* אזור גרירה */}
       <div
         onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files?.[0]); }}
         className={`border-2 border-dashed rounded-xl p-4 text-center text-sm transition-colors ${drag ? 'border-blue-400 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-400'}`}
-      >גררו לכאן קובץ .docx כדי ליצור אפיון חדש</div>
+      >גררו לכאן קובץ .docx כדי ליצור אפיון חדש (או לחצו "מסמך חדש" לכתיבה ישירות באתר)</div>
       {uploadErr && <p className="text-sm text-red-600">{uploadErr}</p>}
 
       {flagged.length > 0 && tab !== 'alerts' && (

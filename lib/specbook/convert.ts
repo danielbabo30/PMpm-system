@@ -40,7 +40,11 @@ export function htmlToMarkdown(html: string): string {
     },
   });
   // אפיון מוטמע — ב-Markdown נשאר רק ציון המקור (התוכן שלו נקרא מהאפיון המקורי)
-  td.addRule('embed', { filter: n => n.nodeName === 'DIV' && !!(n as HTMLElement).getAttribute('data-spec-embed'), replacement: (_c, n) => `\n\nתוכן מוטמע מ-[[${(n as HTMLElement).getAttribute('data-spec-embed')}]]\n\n` });
+  td.addRule('embed', { filter: n => n.nodeName === 'DIV' && !!(n as HTMLElement).getAttribute('data-spec-embed'), replacement: (_c, n) => {
+    const el = n as HTMLElement; let secs = '';
+    try { const a = JSON.parse(decodeURIComponent(el.getAttribute('data-sections') || '[]')); if (a.length) secs = ` (סעיפים: ${a.join(', ')})`; } catch { /* ignore */ }
+    return `\n\nתוכן מוטמע מ-[[${el.getAttribute('data-spec-embed')}]]${secs}\n\n`;
+  } });
   // תמונות — רק טקסט חלופי, כדי לא לנפח את ההקשר של ה-AI
   td.addRule('img', { filter: 'img', replacement: (_c, n) => `![${(n as HTMLElement).getAttribute('alt') || 'תמונה'}]()` });
   return td.turndown(html).replace(/\\\[\\\[([a-z0-9_-]+)\\\]\\\]/gi, '[[$1]]') // turndown מבריח סוגריים; מחזירים כדי ש-[[slug]] יישאר קריא ל-AI

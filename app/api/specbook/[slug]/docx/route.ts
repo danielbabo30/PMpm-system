@@ -10,7 +10,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   const { Entity, File } = models();
   const e = await Entity.findOne({ slug }).lean<Record<string, any>>();
   const v = e && pickVersion(e, req.nextUrl.searchParams.get('v') ? Number(req.nextUrl.searchParams.get('v')) : undefined);
-  const f = v && await File.findById(v.docxFileId).lean<Record<string, any>>();
+  const f = v && v.docxFileId && await File.findById(v.docxFileId).lean<Record<string, any>>();
   if (!f) return NextResponse.json({ error: 'לא נמצא' }, { status: 404 });
   const name = encodeURIComponent(v.originalName || `${slug}.docx`);
   return new NextResponse(f.data.buffer ? Buffer.from(f.data.buffer) : f.data, {

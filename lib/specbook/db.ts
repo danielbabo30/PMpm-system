@@ -20,7 +20,7 @@ export type SpecStatus = typeof STATUSES[number];
 
 const VersionSchema = new Schema({
   versionNumber:  { type: Number, required: true },
-  docxFileId:     { type: String, required: true }, // מזהה הקובץ המקורי (SpecFile) — בלי שינוי, להורדה
+  docxFileId:     { type: String, default: '' }, // מזהה הקובץ המקורי (SpecFile) — בלי שינוי, להורדה
   originalName:   String,
   htmlContent:    { type: String, default: '' },     // HTML נאמן למקור (עם [[slug]] גולמי, מומר בזמן הצגה)
   markdownContent:{ type: String, default: '' },     // Markdown רזה ל-AI
@@ -28,7 +28,7 @@ const VersionSchema = new Schema({
   extraNote:      { type: String, default: '' },     // הערה ידנית אופציונלית
   changeHeadline: String,                            // למשל "שונו 2, נוספו 1"
   changedSections:{ type: [String], default: undefined }, // כותרות הסעיפים ששונו (undefined = גרסה ישנה ללא מידע מובנה)
-  kind:           { type: String, enum: ['upload', 'edit'], default: 'upload' }, // upload = קובץ Word חדש, edit = עריכה באתר
+  kind:           { type: String, enum: ['upload', 'edit', 'blank'], default: 'upload' }, // upload = קובץ Word חדש, edit = עריכה באתר
   sourceVersion:  Number,                           // גרסת ההעלאה שממנה נלקח קובץ ה-Word (בגרסאות שנערכו באתר)
   uploadedBy:     { type: String, default: '' },
   createdAt:      { type: Date, default: Date.now },

@@ -39,7 +39,7 @@ export async function usedByMap(): Promise<Map<string, string[]>> {
 }
 
 // שמות שמורים — מתנגשים עם נתיבי ה-API (/api/specbook/tracks וכו')
-export const RESERVED_SLUGS = ['tracks', 'upload', 'inbox', 'refs', 'files', 'ai'];
+export const RESERVED_SLUGS = ['tracks', 'create', 'upload', 'inbox', 'refs', 'files', 'ai'];
 
 export async function uniqueSlug(base: string): Promise<string> {
   const { Entity } = models();
@@ -87,6 +87,21 @@ export async function ingestDocx(opts: { buffer: Buffer; filename: string; user:
   return { entity: entity.toObject() as Lean, autoLinks: refs };
 }
 
+/** מסמך חדש ריק (כתיבה באתר, בלי קובץ Word). הגרסה הראשונה נשארת "גרסה 1" — השמירה הראשונה מעדכנת אותה במקום. */
+export async function createBlank(opts: { title: string; user: string }) {
+  const { Entity } = models();
+  const title = opts.title.trim();
+  const entity = new Entity({ slug: await uniqueSlug(slugify(title)), title, owner: opts.user });
+  const esc = title.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+  entity.versions.push({
+    versionNumber: 1, docxFileId: '', originalName: '', htmlContent: `<h1>${esc}</h1><p></p>`, markdownContent: '',
+    changelogNote: 'מסמך חדש', kind: 'blank', sourceVersion: 1, uploadedBy: opts.user, createdAt: new Date(),
+  });
+  entity.currentVersion = 1;
+  await entity.save();
+  return entity.toObject() as Lean;
+}
+
 /** ולידציה ונירמול של שדות מטא-דאטה מה-UI */
 export function cleanMeta(b: Lean) {
   const out: Lean = {};
@@ -109,6 +124,15 @@ export async function saveEdit(opts: { slug: string; html: string; note?: string
   if (!cur) throw new Error('אין גרסה לעריכה');
   const html = sanitize(opts.html);
   const markdown = htmlToMarkdown(html);
+  // מסמך חדש שעוד לא נשמר: השמירה הראשונה מגדירה את גרסה 1 (ללא גרסה נוספת)
+  if (cur.kind === 'blank') {
+    cur.htmlContent = html; cur.markdownContent = markdown; cur.kind = 'upload'; cur.createdAt = new Date(); cur.uploadedBy = opts.user;
+    cur.changelogNote = opts.note?.trim() || 'יצירה ראשונית';
+    e.dependsOn = [...new Set([...(e.dependsOn ?? []), ...extractSlugs(markdown + ' ' + html)])].filter((x: string) => x !== e.slug);
+    e.markModified('versions');
+    await e.save();
+    return 1;
+  }
   const diff = describeChanges(cur.markdownContent ?? '', markdown);
   if (!diff.summary) throw new Error('NO_CHANGES');
   const versionNumber = e.currentVersion + 1;
@@ -137,6 +161,33 @@ export function changeTable(e: Lean) {
 }
 
 const EMBED_RE = /<div\b[^>]*data-spec-embed="([a-z0-9][a-z0-9-_]*)"[^>]*>[\s\S]*?<\/div>/gi;
+const HEAD_RE = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+const plain = (h: string) => h.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+
+/** כותרות המסמך (לבחירת סעיפים להטמעה) */
+export function outline(html: string): { text: string; level: number }[] {
+  return [...html.matchAll(HEAD_RE)].map(m => ({ level: Number(m[1]), text: plain(m[2]) })).filter(h => h.text);
+}
+
+/** חילוץ סעיפים לפי כותרת: מהכותרת ועד הכותרת הבאה באותה רמה או גבוהה יותר (כולל תתי-סעיפים) */
+export function extractSections(html: string, wanted: string[]): { html: string; missing: string[] } {
+  const heads = [...html.matchAll(HEAD_RE)].map(m => ({ level: Number(m[1]), text: plain(m[2]), start: m.index! }));
+  const ranges: [number, number][] = []; const missing: string[] = [];
+  for (const w of wanted) {
+    const i = heads.findIndex(h => h.text === w);
+    if (i < 0) { missing.push(w); continue; }
+    const next = heads.slice(i + 1).find(h => h.level <= heads[i].level);
+    ranges.push([heads[i].start, next ? next.start : html.length]);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const r of ranges) { const last = merged[merged.length - 1]; if (last && r[0] < last[1]) last[1] = Math.max(last[1], r[1]); else merged.push([...r] as [number, number]); }
+  return { html: merged.map(([a, b]) => html.slice(a, b)).join(''), missing };
+}
+const parseSections = (tag: string): string[] => {
+  const m = /data-sections="([^"]*)"/i.exec(tag); if (!m) return [];
+  try { const v = JSON.parse(decodeURIComponent(m[1])); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+};
 
 /**
  * הטמעת אפיונים: כל <div data-spec-embed="slug"> מוחלף בתוכן הנוכחי של האפיון המקורי (תצוגה בלבד).
@@ -157,9 +208,12 @@ export async function expandEmbeds(html: string, visited: string[], depth = 0): 
       const v = e && pickVersion(e);
       if (!e || !v) box = `<section class="spec-embed spec-embed-missing">האפיון המוטמע לא נמצא: ${slug}</section>`;
       else {
-        const inner = await expandEmbeds(v.htmlContent, [...visited, slug], depth + 1);
+        const wanted = parseSections(m[0]);
+        const part = wanted.length ? extractSections(v.htmlContent, wanted) : null;
+        const inner = await expandEmbeds(part ? part.html : v.htmlContent, [...visited, slug], depth + 1)
+          + (part?.missing.length ? `<p class="spec-embed-warn">⚠ סעיפים שלא נמצאו באפיון המקור (ייתכן ששונה שמם): ${part.missing.map(x => x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))).join(', ')}</p>` : '');
         const title = String(e.title).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-        box = `<section class="spec-embed" data-embed-slug="${slug}"><header class="spec-embed-head"><span>📎 מוטמע מתוך: <b>${title}</b> <i>(תצוגה בלבד)</i></span><a href="/specbook/${slug}?edit=1">עריכה באפיון המקורי ←</a></header><div class="spec-embed-body">${inner}</div></section>`;
+        box = `<section class="spec-embed" data-embed-slug="${slug}"><header class="spec-embed-head"><span>📎 מוטמע מתוך: <b>${title}</b> <i>(${wanted.length ? `${wanted.length === 1 ? 'סעיף' : 'סעיפים'} נבחרים` : 'תצוגה בלבד'})</i></span><a href="/specbook/${slug}?edit=1">עריכה באפיון המקורי ←</a></header><div class="spec-embed-body">${inner}</div></section>`;
       }
     }
     out = out.replace(m[0], () => box);

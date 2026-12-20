@@ -7,6 +7,10 @@
 .spec-doc p { margin: .6em 0; }
 .spec-doc ul { list-style: disc; padding-inline-start: 1.6em; margin: .6em 0; }
 .spec-doc ol { list-style: decimal; padding-inline-start: 1.6em; margin: .6em 0; }
+.spec-doc ul ul { list-style-type: circle; } .spec-doc ul ul ul { list-style-type: square; }
+/* סגנונות רשימה (data-lt) */
+.spec-doc ul[data-lt="circle"] { list-style-type: circle; } .spec-doc ul[data-lt="square"] { list-style-type: square; } .spec-doc ul[data-lt="dash"] { list-style-type: '– '; }
+.spec-doc ol[data-lt="heb"] { list-style-type: hebrew; } .spec-doc ol[data-lt="alpha"] { list-style-type: lower-alpha; } .spec-doc ol[data-lt="roman"] { list-style-type: upper-roman; }
 .spec-doc table { border-collapse: collapse; width: 100%; margin: 1em 0; display: block; overflow-x: auto; }
 .spec-doc th, .spec-doc td { border: 1px solid #d1d5db; padding: .45em .7em; vertical-align: top; text-align: right; }
 .spec-doc th, .spec-doc tr:first-child td { background: #f3f4f6; font-weight: 600; }
@@ -52,3 +56,11 @@
 /* עוגן שאלה בטקסט (בסגנון הערה ב-Word) */
 .spec-doc .q-anchor { background: #fef3c7; border-bottom: 2px solid #f59e0b; cursor: pointer; border-radius: 2px; }
 .spec-doc .q-anchor:hover { background: #fde68a; }
+
+/* שינוי רוחב עמודות בטבלה (כמו ב-Word) */
+.spec-editor table { position: relative; }
+.spec-editor td, .spec-editor th { position: relative; min-width: 3em; }
+.spec-editor .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: -2px; width: 4px; background: #3b82f6; pointer-events: none; }
+.spec-editor.resize-cursor, .resize-cursor .spec-editor, .resize-cursor { cursor: col-resize; }
+.spec-editor .tableWrapper { overflow-x: auto; }
+.spec-doc .spec-embed-warn { color: #b45309; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; font-size: 13px; }

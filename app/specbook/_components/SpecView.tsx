@@ -223,6 +223,7 @@ export default function SpecView({ slug }: { slug: string }) {
         </div>
 
         <aside className="space-y-4 order-1 lg:order-2">
+          <div id="spec-save-slot" />
           <Panel title="פרטים">
             <Row k={d.extraTracks?.length ? 'אפיקים' : 'אפיק'} v={[d.track, ...(d.extraTracks ?? [])].filter(Boolean).join(' · ') || '—'} /><Row k="אחראי" v={d.owner || '—'} />
             <Row k="עודכן" v={new Date(d.updatedAt).toLocaleDateString('he-IL')} />
