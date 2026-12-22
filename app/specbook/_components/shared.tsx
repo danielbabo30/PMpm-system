@@ -8,14 +8,13 @@ export interface SpecSummary {
   azureWorkItems: { id: number; title: string; state: string; url: string }[]; currentVersion: number; updatedAt: string;
 }
 
-export const TYPE_LABEL: Record<SpecType, string> = { feature: 'פיצ\'ר', job: 'ג\'וב', api: 'API', glossary: 'מונח' };
+export const TYPE_LABEL: Record<SpecType, string> = { feature: 'פיצ\'ר', job: 'ג\'וב', api: 'ממשק', glossary: 'מונח' };
 export const TYPE_COLOR: Record<SpecType, string> = {
   feature: 'bg-blue-50 text-blue-700', job: 'bg-purple-50 text-purple-700', api: 'bg-emerald-50 text-emerald-700', glossary: 'bg-amber-50 text-amber-700',
 };
-export const STATUS_LABEL: Record<string, string> = { draft: 'טיוטה', in_review: 'בבדיקה', in_dev: 'בפיתוח', prod: 'בייצור', deprecated: 'מבוטל' };
+export const STATUS_LABEL: Record<string, string> = { active: 'בעבודה', frozen: 'מוקפא', pending: 'ממתין לאישור', done: 'הסתיים' };
 export const STATUS_COLOR: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-600', in_review: 'bg-yellow-50 text-yellow-700', in_dev: 'bg-sky-50 text-sky-700',
-  prod: 'bg-green-50 text-green-700', deprecated: 'bg-red-50 text-red-600',
+  active: 'bg-sky-50 text-sky-700', frozen: 'bg-gray-100 text-gray-600', pending: 'bg-yellow-50 text-yellow-700', done: 'bg-green-50 text-green-700',
 };
 
 export function Badge({ className, children }: { className: string; children: React.ReactNode }) {
@@ -32,7 +31,7 @@ export function AssignDrawer({ slug, all, tracks, onClose, onSaved, isNew }: {
 }) {
   const cur = all.find(e => e.slug === slug);
   const [f, setF] = useState({
-    title: cur?.title ?? '', newSlug: slug, type: cur?.type ?? 'feature', tracks: [cur?.track, ...(cur?.extraTracks ?? [])].filter(Boolean) as string[], status: cur?.status ?? 'draft',
+    title: cur?.title ?? '', newSlug: slug, type: cur?.type ?? 'feature', tracks: [cur?.track, ...(cur?.extraTracks ?? [])].filter(Boolean) as string[], status: cur?.status ?? 'active',
     owner: cur?.owner ?? '', dependsOn: cur?.dependsOn ?? [] as string[],
   });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -65,7 +64,7 @@ export function AssignDrawer({ slug, all, tracks, onClose, onSaved, isNew }: {
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">סוג
             <select className={inputCls} value={f.type} onChange={e => set('type', e.target.value)}>
-              {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {Object.entries(TYPE_LABEL).filter(([k]) => k !== 'glossary').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select></label>
           <label className="block text-sm">סטטוס
             <select className={inputCls} value={f.status} onChange={e => set('status', e.target.value)}>

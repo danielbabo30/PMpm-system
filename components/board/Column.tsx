@@ -122,12 +122,12 @@ export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTa
             <TaskCard
               key={task.id}
               task={task}
-              onClick={() => onTaskClick(task.id)}
+              onClick={() => onTaskClick(task.mirror_of ?? task.id)}
               showTeam={showTeam}
               showPlanned={showPlanned}
-              onUnplan={onUnplanTask ? () => onUnplanTask(task.id) : undefined}
-              onTransfer={onTransfer}
-              showEffortEdit={showEffortEdit}
+              onUnplan={onUnplanTask && !task.mirror_of ? () => onUnplanTask(task.id) : undefined}
+              onTransfer={task.mirror_of ? undefined : onTransfer}
+              showEffortEdit={showEffortEdit && !task.mirror_of}
               onEffortSaved={onEffortSaved}
             />
           ))}

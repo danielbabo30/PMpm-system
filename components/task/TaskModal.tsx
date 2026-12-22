@@ -10,6 +10,7 @@ import Attachments from './Attachments';
 import CommentThread from './CommentThread';
 import TaskHistoryPanel from './TaskHistoryPanel';
 import { createAzureUs } from '@/lib/azureCreateUs'; // AZURE-DEV-BTN
+import AzureTasksView from './AzureTasksView'; // AZURE-DEV-BTN
 import { TRANSFER_RULES, STATUS_LABELS, BOARD_COLUMNS, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, Priority, TaskStatus } from '@/lib/types';
 import { sideProgress } from '@/lib/progress';
@@ -92,6 +93,13 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
   const [transferring, setTransferring]= useState<string | null>(null);
   const [error,        setError]       = useState('');
   const [showHistory,        setShowHistory]        = useState(false);
+  const [showAzureTasks,     setShowAzureTasks]     = useState(false); // AZURE-DEV-BTN
+  useEffect(() => { // opened via the card's Azure icon → jump straight to the Azure tasks view
+    if (!taskId || typeof window === 'undefined') return;
+    const hit = sessionStorage.getItem('pm-open-azure') === taskId;
+    sessionStorage.removeItem('pm-open-azure');
+    setShowAzureTasks(hit); if (hit) setShowChecklist(false);
+  }, [taskId]);
   const [showAISpec,         setShowAISpec]         = useState(false);
   const [showDeleteConfirm,  setShowDeleteConfirm]  = useState(false);
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
@@ -404,7 +412,7 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
               </button>
             )}
             <button
-              onClick={() => setShowChecklist(c => !c)}
+              onClick={() => { setShowChecklist(c => !c); setShowAzureTasks(false); }}
               title="רשימת משימות"
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                 showChecklist
@@ -417,12 +425,13 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
             </button>
             {/* AZURE-DEV-BTN */}
             {merged.us_link && /^https?:\/\//i.test(merged.us_link) ? (
-              <a href={merged.us_link} target="_blank" rel="noopener noreferrer" title="פתיחת טיקט" aria-label="פתיחת טיקט"
-                className="p-2 rounded-lg text-[#0078d4] hover:bg-blue-50">
+              <button type="button" title="משימות ב-Azure DevOps" aria-label="משימות ב-Azure DevOps"
+                onClick={() => { setShowAzureTasks(a => !a); setShowChecklist(false); }}
+                className={`p-2 rounded-lg ${showAzureTasks ? 'bg-[#0078d4] text-white' : 'text-[#0078d4] hover:bg-blue-50'}`}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                   <path d="M22 4.5v13.3l-5.3 4.2-8.2-3v3l-5.5-6.8 13.3 1.1V5.1L22 4.5zM17.3 5.4L9.5 2v2.9L2.8 7.3 2 16.7l4.4 1.5V8.9l10.9-3.5z"/>
                 </svg>
-              </a>
+              </button>
             ) : (
               <button type="button" title="פתיחת טיקט" aria-label="פתיחת טיקט"
                 onClick={() => task && createAzureUs(task.id, merged.title ?? task.title)}
@@ -466,7 +475,9 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
 
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
-      {showChecklist ? (
+      {showAzureTasks && merged.us_link ? (
+        <AzureTasksView taskId={task.id} usLink={merged.us_link} />
+      ) : showChecklist ? (
         <ChecklistView taskId={task.id} />
       ) : (
       <div className="flex flex-col gap-5">
@@ -729,6 +740,22 @@ export default function TaskModal({ taskId, onClose, onUpdate }: TaskModalProps)
                   <CompleteButton done={sideValue('frontend') >= 100} onClick={() => commitSide('frontend', 100, true)} />
                   <SideProgressRow label="התקדמות FE" value={sideValue('frontend')} onChange={v => commitSide('frontend', v)} />
                 </>
+              )}
+            </div>
+
+            {/* Sprint span */}
+            <div className="flex flex-col gap-1">
+              <label className="text-sm font-medium text-gray-600">משך המשימה בספרינטים</label>
+              <input type="number" min={1} max={12} step={1} inputMode="numeric"
+                className="border rounded-lg px-3 py-2 text-sm w-28"
+                value={merged.sprint_span ?? 1}
+                onKeyDown={(e) => { if (['.', ',', '-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
+                onChange={(e) => {
+                  const n = Math.floor(Number(e.target.value));
+                  setEditing(p => ({ ...p, sprint_span: Number.isFinite(n) && n >= 1 ? Math.min(12, n) : 1 }));
+                }} />
+              {(merged.sprint_span ?? 1) > 1 && (
+                <span className="text-xs text-gray-400">הכרטיס יופיע זהה (אותו קישור ותוכן) ב-{merged.sprint_span} ספרינטים רצופים, החל מהספרינט שבו הוא נמצא.</span>
               )}
             </div>
 

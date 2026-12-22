@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser, unauthorized } from '@/lib/specbook/auth';
 import { models } from '@/lib/specbook/db';
-import { summary, usedByMap } from '@/lib/specbook/service';
+import { migrateStatuses, summary, usedByMap } from '@/lib/specbook/service';
 
 // רשימת ישויות (אינדקס/מקרא) עם חיפוש וסינון
 export async function GET(req: NextRequest) {
   if (!(await requireUser(req))) return unauthorized();
+  await migrateStatuses();
   const { Entity } = models();
   const sp = req.nextUrl.searchParams;
   const q = (sp.get('q') ?? '').trim();

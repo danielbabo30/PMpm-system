@@ -27,6 +27,7 @@ const FIELD_LABELS: Record<string, string> = {
   backend_dev_id:  'מפתח BE',
   frontend_dev_id: 'מפתח FE',
   backend_effort:  'מאמץ BE',
+  sprint_span:     'משך בספרינטים',
   frontend_effort: 'מאמץ FE',
   tests_passed:    'תרחישי בדיקות',
   backend_progress: 'התקדמות BE',
@@ -117,7 +118,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const allowed = [
       'title', 'description', 'responsible_team', 'status', 'priority',
       'assignee_id', 'backend_dev_id', 'frontend_dev_id', 'dev_side',
-      'backend_effort', 'frontend_effort', 'backend_remaining', 'frontend_remaining',
+      'backend_effort', 'frontend_effort', 'backend_remaining', 'frontend_remaining', 'sprint_span',
       'tests_passed', 'progress', 'is_frozen', 'features',
       'backend_progress', 'frontend_progress', 'us_text', 'us_link',
       'env_dev', 'env_preprod', 'env_prod',
@@ -131,6 +132,14 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (field in body) {
         updates[field] = body[field] ?? null;
       }
+    }
+
+    if ('sprint_span' in updates) {
+      const n = Number(updates.sprint_span);
+      if (!Number.isInteger(n) || n < 1 || n > 12) {
+        return NextResponse.json({ error: 'משך בספרינטים חייב להיות מספר שלם בין 1 ל-12' }, { status: 400 });
+      }
+      updates.sprint_span = n;
     }
 
     if (!Object.keys(updates).length) {
@@ -233,7 +242,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const historyFields = [
       'title', 'description', 'responsible_team', 'status', 'priority',
       'assignee_id', 'backend_dev_id', 'frontend_dev_id',
-      'backend_effort', 'frontend_effort', 'backend_remaining', 'frontend_remaining',
+      'backend_effort', 'frontend_effort', 'backend_remaining', 'frontend_remaining', 'sprint_span',
       'tests_passed', 'is_frozen',
       'is_spec_locked', 'is_design_locked', 'flag',
       'us_text', 'us_link', 'env_dev', 'env_preprod', 'env_prod',

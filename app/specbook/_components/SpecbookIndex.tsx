@@ -1,10 +1,17 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { FilePlus2, FileUp, Tags } from 'lucide-react';
 import { AssignDrawer, TracksModal, Badge, SpecSummary, SpecType, STATUS_COLOR, STATUS_LABEL, TYPE_COLOR, TYPE_LABEL, btnGhost, btnPrimary, inputCls } from './shared';
 
 interface InboxItem { workItemId: number; title: string; state: string; type: string; url: string }
 const NO_TRACK = '__none';
+function IconBtn({ label, onClick, primary, disabled, children }: { label: string; onClick: () => void; primary?: boolean; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled}
+      className={`inline-flex items-center justify-center w-10 h-10 rounded-lg border transition-colors disabled:opacity-50 ${primary ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700' : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'}`}>{children}</button>
+  );
+}
 
 export default function SpecbookIndex() {
   const [tab, setTab] = useState('all');
@@ -78,9 +85,11 @@ export default function SpecbookIndex() {
           <h1 className="text-2xl font-bold text-gray-900">ספר אפיון חי</h1>
           <p className="text-sm text-gray-500">מקרא ואינדקס המערכת — {all.length} ישויות</p>
         </div>
-        <button className={btnGhost} onClick={() => setShowTracks(true)}>ניהול אפיקים</button>
-        <button className={btnGhost} onClick={() => setNewOpen(o => !o)}>✎ מסמך חדש</button>
-        <button className={btnPrimary} onClick={() => fileRef.current?.click()} disabled={uploading}>{uploading ? 'מעלה ומעבד…' : '+ העלאת אפיון (Word)'}</button>
+        <div className="flex items-center gap-2">
+          <IconBtn label="ניהול אפיקים" onClick={() => setShowTracks(true)}><Tags size={18} /></IconBtn>
+          <IconBtn label="מסמך חדש (כתיבה באתר)" onClick={() => setNewOpen(o => !o)}><FilePlus2 size={18} /></IconBtn>
+          <IconBtn label={uploading ? 'מעלה ומעבד…' : 'העלאת אפיון (Word)'} primary disabled={uploading} onClick={() => fileRef.current?.click()}><FileUp size={18} /></IconBtn>
+        </div>
         <input ref={fileRef} type="file" accept=".docx" hidden onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
 
@@ -120,7 +129,7 @@ export default function SpecbookIndex() {
           <div className="flex flex-wrap gap-2">
             <input className={inputCls + ' max-w-xs'} placeholder="חיפוש: כותרת, slug או תוכן…" value={q} onChange={e => setQ(e.target.value)} />
             <select className={inputCls + ' max-w-[160px]'} value={type} onChange={e => setType(e.target.value)}>
-              <option value="">כל הסוגים</option>{Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              <option value="">כל הסוגים</option>{Object.entries(TYPE_LABEL).filter(([k]) => k !== 'glossary').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
             <select className={inputCls + ' max-w-[160px]'} value={status} onChange={e => setStatus(e.target.value)}>
               <option value="">כל הסטטוסים</option>{Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

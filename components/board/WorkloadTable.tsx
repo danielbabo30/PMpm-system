@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useRef } from 'react';
 import type { Task, Holiday, UserVacation, Sprint } from '@/lib/types';
-import { countWorkDays, countCombinedDaysOff, fmtDate } from '@/lib/dateUtils';
+import { countWorkDays, countCombinedDaysOff, fmtDate, toLocalDateStr } from '@/lib/dateUtils';
 import { Settings, X, Download } from 'lucide-react';
 
 function Users({ size = 14 }: { size?: number }) {
@@ -260,10 +260,17 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
   const sprintRange  = activeSprint?.start_date && activeSprint?.code_freeze_date
     ? { start: activeSprint.start_date, end: activeSprint.code_freeze_date }
     : null;
+  // Availability counts only the days still ahead: from today (inclusive) once the sprint has started
+  const today = toLocalDateStr(new Date());
+  const remainingRange = useMemo(
+    () => sprintRange ? { start: sprintRange.start > today ? sprintRange.start : today, end: sprintRange.end } : null,
+    [sprintRange?.start, sprintRange?.end, today], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const sprintStarted = !!sprintRange && today > sprintRange.start;
 
   const rows = useMemo(
-    () => buildWorkload(tasks, sprintStatus, sprintRange, holidays, allVacations, userDailyHours),
-    [tasks, sprintStatus, sprintRange, holidays, allVacations, userDailyHours],
+    () => buildWorkload(tasks, sprintStatus, remainingRange, holidays, allVacations, userDailyHours),
+    [tasks, sprintStatus, remainingRange, holidays, allVacations, userDailyHours],
   );
 
   const sprintTaskCount = tasks.filter(t => t.status === sprintStatus).length;
@@ -272,9 +279,9 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
   const totalAll = totalBe + totalFe;
   const hasDates = !!sprintRange;
 
-  const sprintWorkDays = sprintRange ? countWorkDays(sprintRange.start, sprintRange.end) : null;
-  const holidayDaysOff = sprintRange
-    ? countCombinedDaysOff([holidays], sprintRange.start, sprintRange.end)
+  const sprintWorkDays = remainingRange ? countWorkDays(remainingRange.start, remainingRange.end) : null;
+  const holidayDaysOff = remainingRange
+    ? countCombinedDaysOff([holidays], remainingRange.start, remainingRange.end)
     : null;
 
   return (
@@ -290,7 +297,7 @@ export default function WorkloadTable({ tasks, onRefresh, sprints: sprintsProp }
             <span className="text-xs text-gray-400">
               {fmtDate(sprintRange.start)} – {fmtDate(sprintRange.end)}
               {sprintWorkDays !== null && (
-                <> · <strong>{sprintWorkDays}</strong> ימי עבודה</>
+                <> · <strong>{sprintWorkDays}</strong> {sprintStarted ? 'ימי עבודה נותרו' : 'ימי עבודה'}</>
               )}
               {holidayDaysOff ? ` · ${holidayDaysOff} חגי ציבור` : ''}
               <span className="text-gray-300"> · חישוב עומסים בשעות</span>

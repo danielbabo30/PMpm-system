@@ -84,8 +84,19 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
 
   const tasksByColumn = useCallback(
     (status: TaskStatus) => {
+      // Multi-sprint tasks: identical mirror cards in the following sprint columns
+      const SPR = ['Current Sprint', 'Next Sprint', 'Sprint After Next'] as TaskStatus[];
+      const col = SPR.indexOf(status);
+      const mirrors: Task[] = col <= 0 ? [] : tasks.flatMap(t => {
+        const span = Math.floor(Number(t.sprint_span ?? 1));
+        if (span < 2) return [];
+        const home = t.responsible_team !== 'Development' && t.sprint_plan ? t.sprint_plan : t.status;
+        const k = col - SPR.indexOf(home as TaskStatus);
+        if (SPR.indexOf(home as TaskStatus) < 0 || k < 1 || k >= span) return [];
+        return [{ ...t, id: `${t.id}~m${k}`, mirror_of: t.id } as Task];
+      });
       if (!includePlanned) {
-        return sortTasks(tasks.filter(t => t.status === status));
+        return [...sortTasks(tasks.filter(t => t.status === status)), ...mirrors];
       }
       // Show all tasks by status, then append non-Dev tasks planned into this sprint
       const byStatus = sortTasks(tasks.filter(t => t.status === status));
@@ -95,7 +106,7 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
         t.responsible_team !== 'Development' &&
         !shown.has(t.id),
       );
-      return [...byStatus, ...planned];
+      return [...byStatus, ...planned, ...mirrors];
     },
     [tasks, includePlanned],
   );

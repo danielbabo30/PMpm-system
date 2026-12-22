@@ -116,6 +116,7 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     data: { task },
+    disabled: !!task.mirror_of,
   });
 
   // Track card dimensions for SVG progress border (dev tasks only)
@@ -387,18 +388,15 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
             </span>
             {/* AZURE-DEV-BTN */}
             {onDevBoard && (hasAzureLink ? (
-              <a
-                href={task.us_link!}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="פתיחת טיקט"
-                aria-label="פתיחת טיקט"
-                onClick={e => e.stopPropagation()}
-                onPointerDown={e => e.stopPropagation()}
+              <button
+                type="button"
+                title="משימות ב-Azure DevOps"
+                aria-label="משימות ב-Azure DevOps"
+                onClick={() => { sessionStorage.setItem('pm-open-azure', task.id); }} // bubbles to the card click → opens the task modal on the Azure tasks view
                 className="inline-flex items-center justify-center text-[#0078d4] hover:text-[#005a9e] hover:bg-blue-50 rounded p-0.5"
               >
                 <AzureDevOpsIcon />
-              </a>
+              </button>
             ) : (
               <button
                 type="button"
@@ -423,6 +421,12 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
           <p className={`text-sm line-clamp-2 leading-snug ${isUnread ? 'font-bold text-gray-900' : 'font-medium text-gray-800'}`}>
             {task.title}
           </p>
+          {(task.sprint_span ?? 1) > 1 && (
+            <span className={`inline-block mt-1 text-[10px] font-medium px-1.5 py-0.5 rounded ${task.mirror_of ? 'bg-violet-100 text-violet-700' : 'bg-violet-50 text-violet-600'}`}
+              title="משימה מרובת ספרינטים — אותו כרטיס מוצג בכל הספרינטים">
+              ↻ {task.mirror_of ? 'המשך · ' : ''}{task.sprint_span} ספרינטים
+            </span>
+          )}
 
           {/* Stage icons: tests · DEV · PP · P (always shown) */}
           <StageIcons task={task} className="mt-1.5" />

@@ -8,7 +8,7 @@ export function isWorkDay(date: Date): boolean {
  * Uses local getters (not toISOString which is UTC) so it's
  * timezone-safe even on Israel servers (UTC+2/+3).
  */
-function toLocalDateStr(d: Date): string {
+export function toLocalDateStr(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');

@@ -15,11 +15,10 @@ interface Detail extends SpecSummary {
 }
 
 interface Reply { _id: string; text: string; mentions: UserLite[]; createdBy: string; createdAt: string }
-interface Question { _id: string; text: string; mentions: UserLite[]; replies: Reply[]; quote: string; createdBy: string; createdAt: string; done: boolean; doneBy?: string; doneAt?: string }
+interface Question { _id: string; text: string; mentions: UserLite[]; replies: Reply[]; quote: string; occurrence?: number; section?: string; createdBy: string; createdAt: string; done: boolean; doneBy?: string; doneAt?: string }
 
-/** עוטף את הטקסט המצוטט במסמך ב-span מסומן (עוגן השאלה). מתעלם מהבדלי רווחים. */
-function wrapQuote(root: HTMLElement, quote: string, qid: string) {
-  const q = quote.replace(/\s+/g, ' ').trim(); if (!q) return;
+/** טקסט שטוח (רווחים מנורמלים) + מיפוי כל תו לצומת טקסט — בסיס לעיגון שאלות במיקום מדויק */
+function flatten(root: HTMLElement) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const map: { n: Text; i: number }[] = []; let flat = '';
   for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
@@ -28,7 +27,36 @@ function wrapQuote(root: HTMLElement, quote: string, qid: string) {
       map.push({ n, i });
     }
   }
-  const at = flat.indexOf(q); if (at < 0) return;
+  return { flat, map };
+}
+const allIndexes = (flat: string, q: string) => { const r: number[] = []; for (let k = flat.indexOf(q); k >= 0; k = flat.indexOf(q, k + 1)) r.push(k); return r; };
+
+/** מיקום הלחיצה: איזה מופע של הציטוט (0,1,2…) ובאיזה סעיף — נשמר עם השאלה */
+function locateQuote(root: HTMLElement, quote: string, node: Node | null, offset: number) {
+  const q = quote.replace(/\s+/g, ' ').trim();
+  let occurrence = 0;
+  if (q && node) {
+    const { flat, map } = flatten(root);
+    let pos = map.findIndex(m => m.n === node && m.i >= offset);
+    if (pos < 0) { const first = map.findIndex(m => node.contains?.(m.n) || m.n === node); pos = first < 0 ? 0 : first; }
+    const hits = allIndexes(flat, q);
+    let best = 0; hits.forEach((h, idx) => { if (Math.abs(h - pos) < Math.abs(hits[best] - pos)) best = idx; });
+    occurrence = best;
+  }
+  let section = '';
+  if (node) {
+    const heads = Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6')).filter(h => !h.closest('.spec-embed'));
+    for (const h of heads) { if (h.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING || h.contains(node)) section = (h.textContent ?? '').trim(); }
+  }
+  return { occurrence, section };
+}
+
+/** עוטף את המופע המדויק של הטקסט המצוטט ב-span מסומן (עוגן השאלה). אם המופע לא קיים — המופע הראשון. */
+function wrapQuote(root: HTMLElement, quote: string, qid: string, occurrence = 0, done = false) {
+  const q = quote.replace(/\s+/g, ' ').trim(); if (!q) return;
+  const { flat, map } = flatten(root);
+  const hits = allIndexes(flat, q); if (!hits.length) return;
+  const at = hits[occurrence] ?? hits[0];
   const segs = new Map<Text, { s: number; e: number }>();
   for (let k = at; k < at + q.length; k++) {
     const { n, i } = map[k]; const c = segs.get(n);
@@ -36,7 +64,7 @@ function wrapQuote(root: HTMLElement, quote: string, qid: string) {
   }
   segs.forEach(({ s, e }, n) => {
     const mid = n.splitText(s); mid.splitText(e - s);
-    const span = document.createElement('span'); span.className = 'q-anchor'; span.dataset.qid = qid;
+    const span = document.createElement('span'); span.className = done ? 'q-anchor q-done' : 'q-anchor'; span.dataset.qid = qid;
     mid.parentNode!.replaceChild(span, mid); span.appendChild(mid);
   });
 }
@@ -77,21 +105,30 @@ export default function SpecView({ slug }: { slug: string }) {
   const qJumped = useRef(false);
 
   // ── שאלות: עוגנים בטקסט + תפריט קליק ימני ──
-  const [menu, setMenu] = useState<{ x: number; y: number; quote: string } | null>(null);
-  const [askQuote, setAskQuote] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; quote: string; occurrence: number; section: string } | null>(null);
+  const [askQuote, setAskQuote] = useState<{ quote: string; occurrence: number; section: string } | null>(null);
   useEffect(() => {
     const root = docRef.current; if (!root || !d || editing) return;
     root.innerHTML = d.html; // איפוס ואז סימון עוגנים של שאלות פתוחות
-    for (const q of d.questions ?? []) if (!q.done && q.quote) wrapQuote(root, q.quote, q._id);
+    for (const q of d.questions ?? []) if (q.quote) wrapQuote(root, q.quote, q._id, q.occurrence ?? 0, q.done);
   }, [d?.html, d?.questions, editing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!menu) return; const close = () => setMenu(null); window.addEventListener('click', close); window.addEventListener('keydown', close); window.addEventListener('scroll', close, true); return () => { window.removeEventListener('click', close); window.removeEventListener('keydown', close); window.removeEventListener('scroll', close, true); }; }, [menu]);
   const onContext = (e: React.MouseEvent) => {
     if (editing) return;
     e.preventDefault();
     const sel = window.getSelection();
-    let quote = sel && !sel.isCollapsed && docRef.current?.contains(sel.anchorNode) ? sel.toString() : '';
-    if (!quote) quote = (e.target as HTMLElement).closest('p,li,h1,h2,h3,h4,td,th')?.textContent ?? ''; // בלי בחירה: הפסקה שנלחצה
-    setMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY, quote: quote.replace(/\s+/g, ' ').trim().slice(0, 200) });
+    const hasSel = !!sel && !sel.isCollapsed && !!docRef.current?.contains(sel.anchorNode);
+    let quote = hasSel ? sel!.toString() : '';
+    let node: Node | null = null; let off = 0;
+    if (hasSel) { const r = sel!.getRangeAt(0); node = r.startContainer; off = r.startOffset; }
+    else {
+      const blk = (e.target as HTMLElement).closest('p,li,h1,h2,h3,h4,td,th');
+      quote = blk?.textContent ?? ''; // בלי בחירה: הפסקה שנלחצה
+      if (blk) { const w = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT); node = w.nextNode(); }
+    }
+    const clean = quote.replace(/\s+/g, ' ').trim().slice(0, 200);
+    const loc = docRef.current ? locateQuote(docRef.current, clean, node, off) : { occurrence: 0, section: '' };
+    setMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY, quote: clean, ...loc });
   };
   const flashCard = (qid: string) => {
     const el = document.getElementById(`q-card-${qid}`); if (!el) return;
@@ -99,7 +136,12 @@ export default function SpecView({ slug }: { slug: string }) {
     el.classList.remove('spec-flash'); void el.offsetWidth; el.classList.add('spec-flash');
   };
   const goToAnchor = (qid: string) => {
-    const el = docRef.current?.querySelector(`.q-anchor[data-qid="${qid}"]`) as HTMLElement | null; if (!el) return;
+    let el = docRef.current?.querySelector(`.q-anchor[data-qid="${qid}"]`) as HTMLElement | null;
+    if (!el) { // הטקסט המצוטט שונה/נמחק — קופצים לכותרת הסעיף ששמרנו
+      const sec = (d?.questions ?? []).find(x => x._id === qid)?.section;
+      el = (sec && docHeadings().find(h => (h.textContent ?? '').trim() === sec)) || null;
+      if (!el) return;
+    }
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.classList.remove('spec-flash'); void el.offsetWidth; el.classList.add('spec-flash');
   };
@@ -200,11 +242,12 @@ export default function SpecView({ slug }: { slug: string }) {
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         {/* המסמך — HTML נאמן למקור */}
         <div className="min-w-0 order-2 lg:order-1 space-y-4">
-          <div className={`grid gap-4 items-start ${toc.length > 1 && !editing ? 'md:grid-cols-[260px_1fr]' : ''}`}>
-            {toc.length > 1 && !editing && (
+          <div className={`grid gap-4 items-start ${!editing ? 'md:grid-cols-[260px_1fr]' : ''}`}>
+            {!editing && (
               <Panel title="תוכן עניינים">
                 <nav className="max-h-64 overflow-y-auto -mx-1">
-                  {(() => { const min = Math.min(...toc.map(t => t.level)); return toc.map((t, i) => (
+                  {!toc.length && <p className="text-xs text-gray-400 px-1 py-1">אין כותרות במסמך. הוסיפו כותרות בעריכה (תפריט הסגנונות) והתוכן יופיע כאן אוטומטית.</p>}
+                  {!!toc.length && (() => { const min = Math.min(...toc.map(t => t.level)); return toc.map((t, i) => (
                     <button key={i} onClick={() => goToc(i)} style={{ paddingRight: `${(t.level - min) * 14 + 4}px` }}
                       className={`block w-full text-right text-sm rounded px-1 py-1 hover:bg-blue-50 hover:text-blue-700 ${t.level === min ? 'font-medium text-gray-800' : 'text-gray-600'}`}>{t.text}</button>
                   )); })()}
@@ -241,7 +284,7 @@ export default function SpecView({ slug }: { slug: string }) {
             {!(d.questions ?? []).length ? <p className="text-xs text-gray-400">אין שאלות. סמנו טקסט ולחצו קליק ימני → "הוסף שאלה".</p> : (
               <ul className="space-y-2">
                 {[...(d.questions ?? [])].sort((x, y) => Number(x.done) - Number(y.done) || +new Date(x.createdAt) - +new Date(y.createdAt)).map(q => (
-                  <li key={q._id} id={`q-card-${q._id}`} className={`border rounded-lg p-2.5 text-sm transition-colors ${q.done ? 'bg-gray-50 border-gray-200' : 'bg-amber-50/40 border-amber-200'}`}>
+                  <li key={q._id} id={`q-card-${q._id}`} onClick={e => { if (!(e.target as HTMLElement).closest('button,a,input,textarea,select')) goToAnchor(q._id); }} title="לחיצה — מעבר למיקום השאלה במסמך" className={`border rounded-lg p-2.5 text-sm transition-colors cursor-pointer ${q.done ? 'bg-gray-50 border-gray-200' : 'bg-amber-50/40 border-amber-200'}`}>
                     {q.quote && <button onClick={() => goToAnchor(q._id)} className="block w-full text-right text-xs text-gray-500 border-r-2 border-amber-300 pr-2 mb-1.5 truncate hover:text-blue-600" title="מעבר למיקום בטקסט">{q.quote}</button>}
                     <div className="flex items-start gap-2">
                       <div className="flex-1 min-w-0">
@@ -286,10 +329,10 @@ export default function SpecView({ slug }: { slug: string }) {
 
       {menu && (
         <div className="fixed z-[70] bg-white border rounded-lg shadow-lg py-1 text-sm w-40" style={{ top: menu.y, left: menu.x }} dir="rtl" onClick={e => e.stopPropagation()}>
-          <button className="w-full text-right px-3 py-2 hover:bg-blue-50" onClick={() => { setAskQuote(menu.quote); setMenu(null); }}>💬 הוסף שאלה</button>
+          <button className="w-full text-right px-3 py-2 hover:bg-blue-50" onClick={() => { setAskQuote({ quote: menu.quote, occurrence: menu.occurrence, section: menu.section }); setMenu(null); }}>💬 הוסף שאלה</button>
         </div>
       )}
-      {askQuote !== null && <QuestionModal slug={slug} users={users} quote={askQuote} onClose={() => setAskQuote(null)} onDone={() => { setAskQuote(null); load(); }} />}
+      {askQuote !== null && <QuestionModal slug={slug} users={users} quote={askQuote.quote} occurrence={askQuote.occurrence} section={askQuote.section} onClose={() => setAskQuote(null)} onDone={() => { setAskQuote(null); load(); }} />}
       {edit && <AssignDrawer slug={slug} all={all} tracks={tracks} onClose={() => setEdit(false)} onSaved={s => { setEdit(false); if (s !== slug) location.href = `/specbook/${s}`; else load(); }} />}
       {showUp && <UploadVersion slug={slug} onClose={() => setShowUp(false)} onDone={() => { setShowUp(false); setVer(null); load(); }} />}
       {showAz && <AzureModal slug={slug} title={d.title} onClose={() => setShowAz(false)} onDone={() => { setShowAz(false); load(); }} />}
@@ -411,11 +454,11 @@ function IconBtn({ label, onClick, href, primary, children }: { label: string; o
     : <button type="button" className={cls} onClick={onClick} title={label} aria-label={label}>{children}</button>;
 }
 
-function QuestionModal({ slug, quote, users, onClose, onDone }: { slug: string; quote: string; users: UserLite[]; onClose: () => void; onDone: () => void }) {
+function QuestionModal({ slug, quote, occurrence, section, users, onClose, onDone }: { slug: string; quote: string; occurrence: number; section: string; users: UserLite[]; onClose: () => void; onDone: () => void }) {
   const [text, setText] = useState(''); const [mentions, setMentions] = useState<UserLite[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const go = async () => {
     setBusy(true); setErr('');
-    const r = await fetch(`/api/specbook/${slug}/questions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, quote, mentions: activeMentionIds(text, mentions) }) });
+    const r = await fetch(`/api/specbook/${slug}/questions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, quote, occurrence, section, mentions: activeMentionIds(text, mentions) }) });
     setBusy(false);
     if (!r.ok) return setErr((await r.json().catch(() => ({}))).error ?? 'שגיאה'); onDone();
   };

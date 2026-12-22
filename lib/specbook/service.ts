@@ -1,4 +1,4 @@
-import { models, ENTITY_TYPES, STATUSES } from './db';
+import { models, ENTITY_TYPES, STATUSES, LEGACY_STATUS } from './db';
 import { describeChanges } from './diff';
 import { convertDocx, extractSlugs, htmlToMarkdown, sanitize, slugify } from './convert';
 
@@ -14,6 +14,15 @@ const joinNote = (auto: string, extra?: string) => [auto, extra?.trim() && `הע
 export function pickVersion(e: Lean, v?: number) {
   const n = v ?? e.currentVersion;
   return (e.versions as Lean[]).find(x => x.versionNumber === n) ?? null;
+}
+
+/** המרה חד-פעמית (לכל תהליך) של סטטוסים ישנים לחדשים */
+let statusesMigrated = false;
+export async function migrateStatuses() {
+  if (statusesMigrated) return;
+  const { Entity } = models();
+  for (const [old, next] of Object.entries(LEGACY_STATUS)) await Entity.updateMany({ status: old }, { $set: { status: next } });
+  statusesMigrated = true;
 }
 
 /** מטא-דאטה בלבד (ללא תוכן המסמכים) — לרשימות */

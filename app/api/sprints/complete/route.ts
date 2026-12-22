@@ -79,11 +79,15 @@ export async function POST(req: NextRequest) {
         { _id: taskId },
         { $set: { status: 'Next Sprint', wip_from_sprint_id: currentSprint.id } },
       );
+      await TaskModel.updateOne({ _id: taskId, sprint_span: { $gt: 1 } }, { $inc: { sprint_span: -1 } });
     } else if (decision === 'backlog') {
       await TaskModel.updateOne(
         { _id: taskId },
         { $set: { status: 'Awaiting Dev' } },
       );
+    }
+    else if (decision === 'keep') {
+      await TaskModel.updateOne({ _id: taskId, sprint_span: { $gt: 1 } }, { $inc: { sprint_span: -1 } });
     }
     // 'keep' → stays as Current Sprint, will become current again after rotation
   }

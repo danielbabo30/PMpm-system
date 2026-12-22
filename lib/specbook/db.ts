@@ -14,7 +14,9 @@ function getConn(): Connection {
 }
 
 export const ENTITY_TYPES = ['feature', 'job', 'api', 'glossary'] as const;
-export const STATUSES = ['draft', 'in_review', 'in_dev', 'prod', 'deprecated'] as const;
+export const STATUSES = ['active', 'frozen', 'pending', 'done'] as const; // בעבודה / מוקפא / ממתין לאישור / הסתיים
+// ערכים ישנים — מומרים אוטומטית (migrateStatuses) ונשארים ב-enum רק לתאימות
+export const LEGACY_STATUS: Record<string, typeof STATUSES[number]> = { draft: 'active', in_dev: 'active', in_review: 'pending', prod: 'done', deprecated: 'frozen' };
 export type EntityType = typeof ENTITY_TYPES[number];
 export type SpecStatus = typeof STATUSES[number];
 
@@ -47,6 +49,8 @@ const ReplySchema = new Schema({
 const QuestionSchema = new Schema({
   text:      { type: String, required: true },
   quote:     { type: String, default: '' },   // הטקסט שאליו השאלה מעוגנת
+  occurrence:{ type: Number, default: 0 },    // המופע (0,1,2…) של הציטוט במסמך — כדי לעגן למקום המדויק כשהטקסט חוזר
+  section:   { type: String, default: '' },   // הכותרת הקרובה שמעל המיקום (גיבוי למעבר אם הטקסט שונה)
   createdBy: String,
   createdAt: { type: Date, default: Date.now },
   mentions:  { type: [MentionSchema], default: [] }, // אנשים שתויגו (@)
@@ -62,7 +66,7 @@ const EntitySchema = new Schema({
   type:   { type: String, enum: ENTITY_TYPES, default: 'feature' },
   extraTracks: { type: [String], default: [] }, // אפיקים נוספים (track = האפיק הראשי)
   track:  { type: String, default: '' },   // אפיק — חובה לישות מסוג feature (נאכף ב-API)
-  status: { type: String, enum: STATUSES, default: 'draft' },
+  status: { type: String, enum: [...STATUSES, ...Object.keys(LEGACY_STATUS)], default: 'active' },
   owner:  { type: String, default: '' },
   dependsOn: { type: [String], default: [], index: true },
   azureWorkItems: { type: [AzureItemSchema], default: [] },

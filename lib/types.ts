@@ -14,7 +14,8 @@ export type DevStatus =
   | 'Awaiting Dev'
   | 'Current Sprint'
   | 'Next Sprint'
-  | 'Sprint After Next';
+  | 'Sprint After Next'
+  | 'Awaiting Integration';
 export type QAStatus =
   | 'Ready for QA'
   | 'In QA'
@@ -76,6 +77,10 @@ export interface Task {
   frontend_dev_id: number | null;
   frontend_dev_name?: string | null;
   backend_effort: number | null;
+  /** משך המשימה בספרינטים (מספר שלם ≥1); משימה עם משך >1 מוצגת כרטיס זהה בספרינטים העוקבים */
+  sprint_span?: number | null;
+  /** מוגדר רק לכרטיס-מראה בלוח: id של המשימה האמיתית */
+  mirror_of?: string;
   frontend_effort: number | null;
   backend_remaining: number | null;
   frontend_remaining: number | null;

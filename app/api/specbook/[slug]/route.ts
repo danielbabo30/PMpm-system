@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser, unauthorized } from '@/lib/specbook/auth';
 import { models } from '@/lib/specbook/db';
 import { renderRefs } from '@/lib/specbook/convert';
-import { RESERVED_SLUGS, changeTable, cleanMeta, expandEmbeds, pickVersion, summary, usedByMap } from '@/lib/specbook/service';
+import { migrateStatuses, RESERVED_SLUGS, changeTable, cleanMeta, expandEmbeds, pickVersion, summary, usedByMap } from '@/lib/specbook/service';
 
 type Ctx = { params: Promise<{ slug: string }> };
 
@@ -10,6 +10,7 @@ type Ctx = { params: Promise<{ slug: string }> };
 export async function GET(req: NextRequest, { params }: Ctx) {
   if (!(await requireUser(req))) return unauthorized();
   const { slug } = await params;
+  await migrateStatuses();
   const { Entity } = models();
   const e = await Entity.findOne({ slug }).lean<Record<string, any>>();
   if (!e) return NextResponse.json({ error: 'לא נמצא' }, { status: 404 });
