@@ -209,6 +209,7 @@ export default function MasterView() {
                       includePlanned={team === 'Development'}
                       onUnplanTask={team === 'Development' ? handleUnplanTask : undefined}
                       showEffortEdit={team === 'Development'}
+                      showCopyLink
                       onEffortSaved={team === 'Development' ? load : undefined}
                     />
                   </div>

@@ -26,9 +26,10 @@ interface ColumnProps {
   onTransfer?: (taskId: string, toTeam: Team, toStatus: TaskStatus) => void;
   showEffortEdit?: boolean;
   onEffortSaved?: () => void;
+  showCopyLink?: boolean;
 }
 
-export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTask, onDownload, onAzureExport, showTeam, showPlanned, onUnplanTask, accentClass, customLabel, onTransfer, showEffortEdit, onEffortSaved }: ColumnProps) {
+export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTask, onDownload, onAzureExport, showTeam, showPlanned, onUnplanTask, accentClass, customLabel, onTransfer, showEffortEdit, onEffortSaved, showCopyLink }: ColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
 
   return (
@@ -129,6 +130,7 @@ export default function Column({ status, tasks, onTaskClick, onAddTask, onPlanTa
               onTransfer={task.mirror_of ? undefined : onTransfer}
               showEffortEdit={showEffortEdit && !task.mirror_of}
               onEffortSaved={onEffortSaved}
+              showCopyLink={showCopyLink}
             />
           ))}
         </SortableContext>

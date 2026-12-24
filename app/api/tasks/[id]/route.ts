@@ -119,7 +119,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       'title', 'description', 'responsible_team', 'status', 'priority',
       'assignee_id', 'backend_dev_id', 'frontend_dev_id', 'dev_side',
       'backend_effort', 'frontend_effort', 'backend_remaining', 'frontend_remaining', 'sprint_span',
-      'tests_passed', 'progress', 'is_frozen', 'features',
+      'tests_passed', 'progress', 'is_frozen', 'features', 'mgmt_scope', 'mgmt_tags',
       'backend_progress', 'frontend_progress', 'us_text', 'us_link',
       'env_dev', 'env_preprod', 'env_prod',
       'is_spec_locked', 'is_design_locked', 'flag',

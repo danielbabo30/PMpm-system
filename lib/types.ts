@@ -85,6 +85,10 @@ export interface Task {
   backend_remaining: number | null;
   frontend_remaining: number | null;
   features?: string[];
+  /** לוח ניהול: 'limor' = משימות מול לימור, 'internal' = משימות פנימיות, 'infra' = עמוד התשתיות */
+  mgmt_scope?: 'limor' | 'internal' | 'infra';
+  /** לוח ניהול (פנימיות): תגיות spec | ux | dev */
+  mgmt_tags?: string[];
   backend_progress?: number | null;
   frontend_progress?: number | null;
   us_text?: string | null;

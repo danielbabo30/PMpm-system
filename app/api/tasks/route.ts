@@ -73,6 +73,8 @@ export async function POST(req: NextRequest) {
       frontend_remaining: body.frontend_effort || null,
       tests_passed: body.tests_passed ? 1 : 0,
       sort_order: maxOrder + 1,
+      mgmt_scope: ['internal', 'infra'].includes(body.mgmt_scope) ? body.mgmt_scope : 'limor',
+      mgmt_tags: Array.isArray(body.mgmt_tags) ? body.mgmt_tags : [],
     });
 
     const token = req.cookies.get('pm-session')?.value;

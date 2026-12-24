@@ -53,11 +53,12 @@ interface BoardViewProps {
   onUnplanTask?: (taskId: string) => void;
   showEffortEdit?: boolean;
   onEffortSaved?: () => void;
+  showCopyLink?: boolean;
 }
 
 const SPRINT_COLS = new Set<TaskStatus>(['Current Sprint', 'Next Sprint', 'Sprint After Next']);
 
-export default function BoardView({ columns, tasks, team, onRefresh, showTeam, onTransfer, columnAccentOverride, columnDownload, columnAzureExport, columnLabels, leadingColumns, columnPlanTask, includePlanned, onUnplanTask, showEffortEdit, onEffortSaved }: BoardViewProps) {
+export default function BoardView({ columns, tasks, team, onRefresh, showTeam, onTransfer, columnAccentOverride, columnDownload, columnAzureExport, columnLabels, leadingColumns, columnPlanTask, includePlanned, onUnplanTask, showEffortEdit, onEffortSaved, showCopyLink }: BoardViewProps) {
   const { openTask } = useTaskModal();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [error, setError] = useState('');
@@ -233,6 +234,7 @@ export default function BoardView({ columns, tasks, team, onRefresh, showTeam, o
               onAddTask={() => createAndOpen(status)}
               showEffortEdit={showEffortEdit && SPRINT_COLS.has(status)}
               onEffortSaved={onEffortSaved}
+              showCopyLink={showCopyLink}
               customLabel={columnLabels?.[status]}
             />
           ))}

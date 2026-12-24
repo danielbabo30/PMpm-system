@@ -8,7 +8,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { TeamBadge } from '@/components/ui/Badge';
 import { ALL_TRANSFER_RULES, TEAM_LABELS } from '@/lib/constants';
 import type { Task, Team, TaskStatus } from '@/lib/types';
-import { CheckSquare, User, ArrowRightLeft, Code2, Layers, Snowflake } from 'lucide-react';
+import { CheckSquare, User, ArrowRightLeft, Code2, Layers, Snowflake, Link2, Check } from 'lucide-react';
 
 const ClockIcon = ({ size = 12 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -35,6 +35,7 @@ interface TaskCardProps {
   onUnplan?: () => void;
   showEffortEdit?: boolean;
   onEffortSaved?: () => void;
+  showCopyLink?: boolean;
 }
 
 // Left-border accent per priority — the only "colour" on the card
@@ -56,7 +57,20 @@ const PRIORITY_TEXT: Record<string, string> = {
   Urgent: 'text-red-500',
 };
 
-export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlanned, onUnplan, showEffortEdit, onEffortSaved }: TaskCardProps) {
+export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlanned, onUnplan, showEffortEdit, onEffortSaved, showCopyLink }: TaskCardProps) {
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyLink = async () => {
+    const url = `${window.location.origin}/?task=${task.mirror_of ?? task.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 1500);
+  };
   const { user } = useCurrentUser();
   const pathname = usePathname();
   const onDevBoard = !!pathname?.startsWith('/dev'); // AZURE-DEV-BTN
@@ -409,6 +423,18 @@ export default function TaskCard({ task, onClick, showTeam, onTransfer, showPlan
                 <AzureDevOpsIcon />
               </button>
             ))}
+            {showCopyLink && (
+              <button
+                type="button"
+                title="העתק קישור למשימה"
+                aria-label="העתק קישור למשימה"
+                onClick={e => { e.stopPropagation(); copyLink(); }}
+                onPointerDown={e => e.stopPropagation()}
+                className={`inline-flex items-center justify-center rounded p-0.5 ${linkCopied ? 'text-green-600' : 'text-gray-300 hover:text-gray-600 hover:bg-gray-100 opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
+              >
+                {linkCopied ? <Check size={13} /> : <Link2 size={13} />}
+              </button>
+            )}
             {/* flags pushed to the physical left edge */}
             {task.flag > 0 && (
               <span className="mr-auto text-xs leading-none" title={task.flag === 1 ? 'ספרינט קרוב' : 'דחיפות גבוהה'}>
