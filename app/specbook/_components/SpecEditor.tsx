@@ -177,7 +177,7 @@ function TableGrid({ onPick }: { onPick: (rows: number, cols: number) => void })
 
 const CELL_COLORS = ['#f3f4f6', '#fef08a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa', '#e5e7eb', '#ffffff'];
 
-function Toolbar({ ed, onExternal, onInternal, onEmbed }: { ed: Editor; onExternal: () => void; onInternal: () => void; onEmbed: () => void }) {
+function Toolbar({ ed, onExternal, onInternal, onEmbed, onCode }: { ed: Editor; onExternal: () => void; onInternal: () => void; onEmbed: () => void; onCode: () => void }) {
   const c = () => ed.chain().focus();
   const inTable = ed.isActive('table');
   const embedSel = ed.isActive('specEmbed');
@@ -201,6 +201,7 @@ function Toolbar({ ed, onExternal, onInternal, onEmbed }: { ed: Editor; onExtern
         <Menu title="הוספת טבלה" label="▦ טבלה" width="w-auto">
           {close => <TableGrid onPick={(r, cc) => { c().insertTable({ rows: r, cols: cc, withHeaderRow: true }).run(); close(); }} />}
         </Menu>
+        <B title="הוספת בלוק קוד (נפתח חלון לכתיבת הקוד)" on={onCode} active={ed.isActive('codeBlock')}>{'</>'} קוד</B>
         <Sep />
         <B title="קישור חיצוני (כתובת אתר)" on={onExternal} active={ed.isActive('link') && !String(ed.getAttributes('link').href ?? '').startsWith('/specbook/')}>🔗 קישור</B>
         <B title="קישור לאפיון אחר במערכת" on={onInternal}>📄 לאפיון</B>
@@ -241,6 +242,7 @@ function SaveSlot({ children }: { children: React.ReactNode }) {
 
 export default function SpecEditor({ slug, initialHtml, onCancel, onSaved }: { slug: string; initialHtml: string; onCancel: () => void; onSaved: () => void }) {
   const [picker, setPicker] = useState<'external' | 'internal' | 'embed' | null>(null);
+  const [codeOpen, setCodeOpen] = useState(false);
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const editor = useEditor({
     immediatelyRender: false,
@@ -268,7 +270,8 @@ export default function SpecEditor({ slug, initialHtml, onCancel, onSaved }: { s
           {err && <p className="text-sm text-red-600">{err}</p>}
         </div>
       </SaveSlot>
-      {editor && <Toolbar ed={editor} onExternal={() => setPicker('external')} onInternal={() => setPicker('internal')} onEmbed={() => setPicker('embed')} />}
+      {editor && <Toolbar ed={editor} onExternal={() => setPicker('external')} onInternal={() => setPicker('internal')} onEmbed={() => setPicker('embed')} onCode={() => setCodeOpen(true)} />}
+      {codeOpen && editor && <CodeDialog editor={editor} onClose={() => setCodeOpen(false)} />}
       {picker && editor && <LinkPicker mode={picker} editor={editor} selfSlug={slug} onClose={() => setPicker(null)} />}
       <EditorContent editor={editor} />
       <div className="border-t p-4 bg-gray-50 rounded-b-xl space-y-2">
@@ -277,6 +280,41 @@ export default function SpecEditor({ slug, initialHtml, onCancel, onSaved }: { s
           <textarea className={inputCls + ' mt-1 font-normal'} rows={2} value={note} onChange={e => setNote(e.target.value)} />
         </label>
         <p className="text-xs text-gray-500">קישורים ל-[[slug]] נשמרים כטקסט ומומרים לקישורים בתצוגה. השמירה יוצרת גרסה חדשה.</p>
+      </div>
+    </div>
+  );
+}
+
+/** חלון כתיבת קוד: מוסיף בלוק קוד במיקום הסמן, או עורך את הבלוק שבו הסמן נמצא */
+function CodeDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const editing = editor.isActive('codeBlock');
+  const [code, setCode] = useState(() => {
+    if (!editing) return '';
+    const { $from } = editor.state.selection;
+    return $from.parent.textContent;
+  });
+  const apply = () => {
+    if (!code.trim()) return onClose();
+    const c = editor.chain().focus();
+    if (editing) c.deleteNode('codeBlock');
+    c.insertContent({ type: 'codeBlock', content: [{ type: 'text', text: code.replace(/\s+$/, '') }] }).run();
+    onClose();
+  };
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" dir="rtl">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative bg-white rounded-xl shadow-xl w-full max-w-2xl p-6 space-y-3">
+        <h2 className="text-lg font-bold">{editing ? 'עריכת בלוק קוד' : 'הוספת בלוק קוד'}</h2>
+        <textarea autoFocus dir="ltr" spellCheck={false} rows={14} value={code} onChange={e => setCode(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Tab') { e.preventDefault(); const t = e.currentTarget, a = t.selectionStart; setCode(code.slice(0, a) + '  ' + code.slice(t.selectionEnd)); requestAnimationFrame(() => t.setSelectionRange(a + 2, a + 2)); }
+          }}
+          placeholder="כתבו או הדביקו כאן את הקוד…"
+          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-400" />
+        <div className="flex gap-2">
+          <button className={btnPrimary} onClick={apply}>{editing ? 'עדכן' : 'הוסף'}</button>
+          <button className={btnGhost} onClick={onClose}>ביטול</button>
+        </div>
       </div>
     </div>
   );

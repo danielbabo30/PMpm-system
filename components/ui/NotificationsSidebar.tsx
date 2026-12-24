@@ -1,5 +1,6 @@
 'use client';
 
+import PushToggle from '@/lib/push/PushToggle'; // PUSH-NOTIF
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { X, Bell, Trash2, CheckCheck, Check } from 'lucide-react';
@@ -93,20 +94,25 @@ export default function NotificationsSidebar() {
         </div>
 
         {/* TEAMS-NOTIF */}
-        {teams?.available && (
-          <label className="flex items-center justify-between gap-3 px-4 py-2 border-b bg-white cursor-pointer select-none">
-            <span className="text-xs text-gray-600">שלח לי גם התראות ל-Teams</span>
+        {teams && (
+          <label className={`flex items-center justify-between gap-3 px-4 py-2 border-b bg-white select-none ${teams.available ? 'cursor-pointer' : 'opacity-60'}`}
+            title={teams.available ? undefined : 'החיבור ל-Teams לא מוגדר בסביבה הזו (חסר TEAMS_WEBHOOK_URL)'}>
+            <span className="text-xs text-gray-600">שלח לי גם התראות ל-Teams{teams.available ? '' : ' (לא מחובר בסביבה זו)'}</span>
             <button
               type="button"
               role="switch"
               aria-checked={teams.enabled}
               onClick={toggleTeams}
+              disabled={!teams.available}
               className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${teams.enabled ? 'bg-blue-500' : 'bg-gray-300'}`}
             >
               <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${teams.enabled ? '-translate-x-4' : '-translate-x-0.5'}`} />
             </button>
           </label>
         )}
+
+        {/* PUSH-NOTIF: מתג התראות מערכת במחשב (עבר מהסרגל העליון) */}
+        <PushToggle row />
 
         {/* Actions */}
         {notifications.length > 0 && (

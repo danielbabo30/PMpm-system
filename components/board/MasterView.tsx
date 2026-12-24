@@ -12,7 +12,7 @@ import type { Sprint } from '@/lib/types';
 
 import { sprintTitle } from '@/lib/sprintLabel';
 // Display order
-const DISPLAY_TEAMS: Team[] = ['Design', 'Specification', 'Development', 'QA'];
+const DISPLAY_TEAMS: Team[] = ['Design', 'Specification', 'Development']; // QA section removed — to be rebuilt
 
 // Header background per team — pastel, applies only to the title row
 const TEAM_HEADER_BG: Record<Team, string> = {

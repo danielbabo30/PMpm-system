@@ -11,7 +11,7 @@ const b64ToUint8 = (b64: string) => {
   return Uint8Array.from(raw, c => c.charCodeAt(0));
 };
 
-export default function PushToggle() {
+export default function PushToggle({ row = false }: { row?: boolean }) {
   const [state, setState] = useState<State>('hidden');
 
   const getReg = () => navigator.serviceWorker.register('/sw.js', { scope: '/' });
@@ -63,8 +63,20 @@ export default function PushToggle() {
   const title = state === 'on' ? 'התראות מערכת במחשב פעילות — לחיצה לכיבוי'
     : state === 'denied' ? 'ההתראות חסומות בדפדפן. יש לאפשר אותן בהגדרות האתר'
     : 'הפעלת התראות מערכת במחשב (גם כשהלשונית סגורה)';
+  const onClick = state === 'on' ? disable : state === 'off' ? enable : undefined;
+  if (row) {
+    return (
+      <button onClick={onClick} disabled={state === 'busy' || state === 'denied'} title={title} aria-label={title}
+        className="w-full flex items-center justify-between gap-3 px-4 py-2 border-b bg-white text-start disabled:opacity-50">
+        <span className="flex items-center gap-2 text-xs text-gray-600"><MonitorSmartphone size={14} />התראות מערכת במחשב{state === 'denied' ? ' (חסום בדפדפן)' : ''}</span>
+        <span className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${state === 'on' ? 'bg-blue-500' : 'bg-gray-300'}`}>
+          <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${state === 'on' ? '-translate-x-4' : '-translate-x-0.5'}`} />
+        </span>
+      </button>
+    );
+  }
   return (
-    <button onClick={state === 'on' ? disable : state === 'off' ? enable : undefined} disabled={state === 'busy' || state === 'denied'}
+    <button onClick={onClick} disabled={state === 'busy' || state === 'denied'}
       title={title} aria-label={title}
       className={`relative p-2 rounded-lg transition-colors disabled:opacity-40 ${state === 'on' ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:text-blue-600 hover:bg-blue-50'}`}>
       <MonitorSmartphone size={18} />

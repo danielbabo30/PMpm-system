@@ -22,6 +22,8 @@ import type { DevSide } from '@/lib/progress';
 import type { Task, Sprint, TaskStatus, User } from '@/lib/types';
 import PlanTaskModal from './PlanTaskModal';
 import StageIcons from './StageIcons';
+import QASummary from './QASummary';
+import QAViewSwitch from './QAViewSwitch';
 import WorkloadTable from './WorkloadTable';
 
 import { sprintTitle } from '@/lib/sprintLabel';
@@ -52,9 +54,12 @@ type CardSide = DevSide | 'both';
 interface ColItem { task: Task; side: CardSide }
 
 /** 'developers' = the read-only screen for developers (no workload table, closure notes on cards). */
-const ViewModeContext = createContext<'lead' | 'developers'>('lead');
+export const ViewModeContext = createContext<'lead' | 'developers' | 'qa'>('lead');
 
-function sortForColumn(tasks: Task[]): Task[] {
+/** Called after a stage marker (tests/DEV/PP/P) is saved on a card, so summaries can refresh. */
+export const StageSavedContext = createContext<((id: string, patch: Partial<Task>) => void) | null>(null);
+
+export function sortForColumn(tasks: Task[]): Task[] {
   return [...tasks].sort((a, b) => {
     // manual order (set by dragging inside the column) wins over the automatic rules
     const la = a.lead_order, lb = b.lead_order;
@@ -83,7 +88,7 @@ function fmtH(h: number): string {
 }
 
 // ── Card ───────────────────────────────────────────────────────────────────
-function CardView({
+export function CardView({
   task, side, onOpen, overlay = false, isDragging = false, innerRef, dragProps, style,
 }: {
   task: Task;
@@ -101,7 +106,10 @@ function CardView({
     : side === 'backend' ? task.backend_effort : task.frontend_effort;
   const remaining = sideRemaining(task, side);
   const foreign = task.responsible_team !== 'Development';
-  const devMode = useContext(ViewModeContext) === 'developers';
+  const viewMode = useContext(ViewModeContext);
+  const devMode = viewMode === 'developers';
+  const qaMode = viewMode === 'qa';
+  const onStageSaved = useContext(StageSavedContext);
 
   return (
     <div
@@ -132,7 +140,7 @@ function CardView({
       <p className="text-sm font-medium text-gray-800 line-clamp-2 leading-snug">{task.title}</p>
       {devMode && !task.is_spec_locked && <p className="text-[11px] font-medium text-amber-600 mt-0.5">אפיון לא סגור</p>}
       {devMode && !task.is_design_locked && <p className="text-[11px] font-medium text-amber-600 mt-0.5">עיצוב לא סגור</p>}
-      <StageIcons task={task} className="mt-1.5" />
+      <StageIcons task={task} className="mt-1.5" large={qaMode} onSaved={onStageSaved ? (f, v) => onStageSaved(task.id, { [f]: v } as Partial<Task>) : undefined} />
       <div className="mt-1.5 flex items-center gap-2">
         <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
           <div
@@ -232,7 +240,7 @@ function LeadColumn({
 }
 
 // ── Page ───────────────────────────────────────────────────────────────────
-function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
+function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' | 'qa' }) {
   const { user: me } = useCurrentUser();
   const [defaultFilterDone, setDefaultFilterDone] = useState(false);
   const { openTask } = useTaskModal();
@@ -286,9 +294,17 @@ function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
     ],
     [sprints, pastList],
   );
+  // QA cares most about previous sprints: open on the latest closed one
+  const [qaTabChosen, setQaTabChosen] = useState(false);
+  useEffect(() => {
+    if (mode !== 'qa' || qaTabChosen || pastList.length === 0) return;
+    setQaTabChosen(true);
+    setTab(`p${pastList[pastList.length - 1].id}`);
+  }, [mode, qaTabChosen, pastList]);
   const current = tabs.find(t => t.key === tab) ?? tabs[tabs.length - 3];
   const devMode = mode === 'developers';
-  const readOnly = current.past || devMode;
+  const qaMode = mode === 'qa';
+  const readOnly = current.past || devMode || qaMode;
 
   useEffect(() => {
     const sp = current.past ? current.sprint : null;
@@ -297,6 +313,25 @@ function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
       setPastTasks(prev => ({ ...prev, [sp.id]: (Array.isArray(d) ? d : []).filter(t => t.responsible_team === 'Development') }));
     });
   }, [current.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [pastRefresh, setPastRefresh] = useState(0);
+  // after a marker is saved: patch local state at once (summary updates immediately), then re-sync from the server
+  const refreshAll = useCallback((id: string, patch: Partial<Task>) => {
+    const apply = (ts: Task[]) => ts.map(t => t.id === id ? { ...t, ...patch } : t);
+    setTasks(apply);
+    setPastTasks(prev => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, apply(v)])));
+    load();
+    setPastRefresh(n => n + 1);
+  }, [load]);
+  useEffect(() => {
+    if (mode !== 'qa') return;
+    pastList.forEach(sp => {
+      if (pastTasks[sp.id] && pastRefresh === 0) return;
+      fetch(`/api/archive/sprints/${sp.id}/tasks`).then(r => r.ok ? r.json() : []).then((d: Task[]) => {
+        setPastTasks(prev => ({ ...prev, [sp.id]: (Array.isArray(d) ? d : []).filter(t => t.responsible_team === 'Development') }));
+      });
+    });
+  }, [mode, pastList, pastRefresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sprintTasks = useMemo(
     () => current.past
@@ -541,15 +576,17 @@ function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
 
   return (
     <ViewModeContext.Provider value={mode}>
-    <div className={`flex flex-col h-full overflow-hidden ${devMode ? '[&_[data-testid^=lead-card]]:!cursor-pointer' : ''}`} dir="rtl">
+    <StageSavedContext.Provider value={qaMode ? refreshAll : null}>
+    <div className={`flex flex-col h-full overflow-hidden ${devMode || qaMode ? '[&_[data-testid^=lead-card]]:!cursor-pointer' : ''}`} dir="rtl">
       <div className="flex items-center justify-between px-6 py-4 border-b bg-white flex-shrink-0">
         <div className="flex items-center gap-2 flex-1 justify-start">
-          {!devMode && <Link
+          {!devMode && !qaMode && <Link
             href="/dev"
             className="text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-lg transition-colors"
           >
             מבט על
           </Link>}
+          {qaMode && <QAViewSwitch view="dev" />}
           <select
             value={devFilter ?? ''}
             onChange={e => setDevFilter(e.target.value ? Number(e.target.value) : null)}
@@ -561,7 +598,7 @@ function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
           </select>
         </div>
         <div className="text-center px-4 max-w-md flex-shrink">
-          <h1 className="text-xl font-bold text-gray-800">{devMode ? 'מפתחים' : 'תצוגת מפתחים'}</h1>
+          <h1 className="text-xl font-bold text-gray-800">{qaMode ? 'בדיקות' : devMode ? 'מפתחים' : 'תצוגת מפתחים'}</h1>
         </div>
         <div className="flex-1 flex justify-end">
           {!readOnly && <button
@@ -609,6 +646,14 @@ function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
         >
           <div className="flex-1 overflow-auto p-4">
             {/* own horizontal scroller so the scrollbar sits right under the columns */}
+            {qaMode && <QASummary groups={tabs.map(t => ({
+              key: t.key,
+              past: t.past,
+              label: tabLabel(t),
+              tasks: t.past
+                ? (t.sprint ? pastTasks[t.sprint.id] ?? [] : [])
+                : tasks.filter(x => x.status === t.status || (x.sprint_plan === t.status && x.responsible_team !== 'Development')),
+            }))} />}
             <div className="overflow-x-auto pb-3" data-testid="lead-columns-scroll">
               <div className="flex gap-8 items-start w-max">
                 {renderGroup('Front-end', columns.frontend)}
@@ -639,11 +684,12 @@ function LeadBoardInner({ mode }: { mode: 'lead' | 'developers' }) {
         />
       )}
     </div>
+    </StageSavedContext.Provider>
     </ViewModeContext.Provider>
   );
 }
 
-export default function LeadBoardPage({ mode = 'lead' }: { mode?: 'lead' | 'developers' }) {
+export default function LeadBoardPage({ mode = 'lead' }: { mode?: 'lead' | 'developers' | 'qa' }) {
   return (
     <Suspense fallback={null}>
       <LeadBoardInner mode={mode} />
